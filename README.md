@@ -1,6 +1,6 @@
-# wackemall
+# wack-a-zomb
 
-**Whack-em-all** – pixel art "whack-a-mole" igrica za telefon, u stilu sajta [HZS 2026](https://github.com/strahinjasokolovic1/hzs-2026).
+**Wack-a-zomb** – pixel art "whack-a-mole" igrica za telefon, u stilu sajta [HZS 2026](https://github.com/strahinjasokolovic1/hzs-2026).
 
 ## Kako se igra
 
@@ -11,9 +11,9 @@ Klasičan whack-a-mole, samo sa sluzavim zombijima:
 - Tapni zombija dok je napolju: rasprsne se (splash) i dobijaš **+1 poen** i malo **vremena na satu**
   (+0,5 s na početku, kasnije +0,3 s pa +0,2 s; sat ne može preko 1 minuta).
 - Zombi koji pobegne nazad u baru ne donosi ništa, a vreme teče dalje.
-- Kako igra odmiče, zombiji su sve brži i izlazi ih **sve više odjednom** (do 4).
+- Kako igra odmiče, zombiji su sve brži i izlazi ih **sve više odjednom** (do 4, po dvojica već posle nekoliko sekundi).
 - Igra traje dok **vreme ne istekne**. Poslednjih 10 sekundi sat treperi i otkucava.
-- Rekord se pamti na uređaju. Ikonica zvučnika gore levo uključuje/isključuje zvuk.
+- Rekord važi samo dok je igra otvorena (ne čuva se nigde). Ikonica zvučnika gore levo uključuje/isključuje zvuk.
 
 ## Dizajn
 

@@ -1,5 +1,6 @@
 import './style.css';
 import tileUrl from './assets/pozadina-sara.png';
+import playUrl from './assets/dugme-igraj.png';
 import { C } from './palette';
 import { ctx2d, type Sprite } from './pixel';
 import { drawText, type TextStyle } from './font';
@@ -13,6 +14,7 @@ import {
   PUDDLE_W,
   ZOMBIE_BASE,
   ZOMBIE_H,
+  ZOMBIE_KINDS,
   ZOMBIE_W,
 } from './sprites';
 import { isMuted, setMuted, sfx, unlockAudio } from './audio';
@@ -31,8 +33,7 @@ const g = ctx2d(canvas);
 // Sprajtovi
 // ---------------------------------------------------------------------------
 const SPR = {
-  zombie: makeZombie(),
-  zombieDead: makeZombie({ dead: true }),
+  zombies: Array.from({ length: ZOMBIE_KINDS }, (_, i) => makeZombie(i)),
   puddle: makePuddle(),
   splat: makeSplat(),
   impact: makeImpact(),
@@ -45,6 +46,9 @@ tileImg.src = tileUrl;
 tileImg.onload = () => {
   tile = g.createPattern(tileImg, 'repeat');
 };
+
+const playImg = new Image();
+playImg.src = playUrl;
 
 // ---------------------------------------------------------------------------
 // Stil teksta (kao naslovi na HZS sajtu: zelena sluz sa kapljicama)
@@ -73,6 +77,7 @@ interface Hole {
   stain: number; // ms preostalo za fleku posle udarca
   // zombi u ovoj bari
   phase: Phase;
+  kind: number; // koji od zombija je u bari
   t: number;
   warn: number;
   rise: number;
@@ -100,8 +105,9 @@ interface Popup {
   small?: boolean;
 }
 
-const STORE_KEY = 'wackemall.rekord';
-const MUTE_KEY = 'wackemall.mute';
+/** Zombi sa X ocima: pokazuje se kad ga udarimo. */
+const ZOMBIE_DEAD = 2;
+const MUTE_KEY = 'wack-a-zomb.mute';
 
 /** Sat na pocetku: 1 minut. */
 const START_TIME = 60_000;
@@ -119,13 +125,14 @@ function save(key: string, v: string): void {
   try {
     localStorage.setItem(key, v);
   } catch {
-    /* privatni rezim: rekord vazi samo do zatvaranja */
+    /* privatni rezim: podesavanje zvuka vazi samo do zatvaranja */
   }
 }
 
 let screen: Screen = 'menu';
 let score = 0;
-let best = Number(load(STORE_KEY) ?? 0) || 0;
+// rekord vazi samo dok je igra otvorena (ne cuva se nigde)
+let best = 0;
 let newBest = false;
 setMuted(load(MUTE_KEY) === '1');
 
@@ -135,6 +142,7 @@ const holes: Hole[] = Array.from({ length: 6 }, () => ({
   wobble: 0,
   stain: 0,
   phase: 'idle' as Phase,
+  kind: 0,
   t: 0,
   warn: 0,
   rise: 0,
@@ -193,13 +201,13 @@ function layout(): void {
 // Tezina: raste sa vremenom i poenima (0 = pocetak, 1 = najteze)
 // ---------------------------------------------------------------------------
 function difficulty(): number {
-  return Math.min(1, Math.max(elapsed / 90_000, score / 80));
+  return Math.min(1, Math.max(elapsed / 50_000, score / 45));
 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** Koliko zombija sme da bude napolju u isto vreme: 1 -> 4. */
+/** Koliko zombija sme da bude napolju u isto vreme: 1 -> 4 (po dvojica vec posle ~6 s). */
 function maxActive(): number {
-  return Math.min(4, 1 + Math.floor(difficulty() * 3.4));
+  return Math.min(4, 1 + Math.floor(difficulty() * 3.4 + 0.6));
 }
 
 /** Bonus vreme za pogodak: sto dalje odmakne igra, manje vremena po zombiju. */
@@ -220,6 +228,7 @@ function spawnZombie(): void {
   const h = holes[free[Math.floor(Math.random() * free.length)]];
   const d = difficulty();
   h.phase = 'warn';
+  h.kind = Math.floor(Math.random() * ZOMBIE_KINDS);
   h.t = 0;
   h.warn = lerp(260, 90, d);
   h.rise = lerp(240, 110, d);
@@ -261,7 +270,6 @@ function gameOver(): void {
   if (score > best) {
     best = score;
     newBest = true;
-    save(STORE_KEY, String(best));
     sfx.record();
   }
   if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
@@ -341,6 +349,13 @@ function toLogical(e: PointerEvent): { x: number; y: number } {
   return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
 }
 
+/** Dugme IGRAJ na pocetnom ekranu (centar, ispod teksta). */
+function playButtonRect(): { x: number; y: number; w: number; h: number } {
+  const w = playImg.naturalWidth || 82;
+  const h = playImg.naturalHeight || 27;
+  return { x: Math.round((W - w) / 2), y: Math.round(H * 0.5) + 40, w, h };
+}
+
 function inMuteButton(x: number, y: number): boolean {
   return x < 24 && y < 22;
 }
@@ -358,8 +373,12 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (screen === 'menu') {
-    sfx.click();
-    startGame();
+    const b = playButtonRect();
+    // malo veca zona od crteza, da se lakse pogodi prstom
+    if (x >= b.x - 6 && x <= b.x + b.w + 6 && y >= b.y - 6 && y <= b.y + b.h + 6) {
+      sfx.click();
+      startGame();
+    }
     return;
   }
   if (screen === 'over') {
@@ -560,7 +579,7 @@ function drawHole(i: number): void {
       if (k < 1) {
         const sw = Math.round(ZOMBIE_W * (1 + k * 0.5));
         const sh = Math.round(ZOMBIE_H * (0.6 - k * 0.45));
-        g.drawImage(SPR.zombieDead, Math.round(h.x - sw / 2), h.y + 3 - sh, sw, sh);
+        g.drawImage(SPR.zombies[ZOMBIE_DEAD], Math.round(h.x - sw / 2), h.y + 3 - sh, sw, sh);
       }
     } else if (up > 0) {
       const sway = h.phase === 'up' ? Math.round(Math.sin(h.t / 120)) : 0;
@@ -573,10 +592,10 @@ function drawHole(i: number): void {
         g.beginPath();
         g.rect(0, 0, W, h.y + 2);
         g.clip();
-        g.drawImage(SPR.zombie, Math.round(h.x - sw / 2 + 1), Math.round(h.y + 4 - sh + hidden), sw, sh);
+        g.drawImage(SPR.zombies[h.kind], Math.round(h.x - sw / 2 + 1), Math.round(h.y + 4 - sh + hidden), sw, sh);
         g.restore();
       } else {
-        drawZombieInHole(h, up, SPR.zombie, sway);
+        drawZombieInHole(h, up, SPR.zombies[h.kind], sway);
       }
     }
   }
@@ -686,8 +705,8 @@ function blink(period = 900): boolean {
 }
 
 function drawMenu(): void {
-  drawText(g, 'WHACK-', W / 2, 22, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
-  drawText(g, 'EM-ALL', W / 2, 22 + 7 * 3 + 9, 3, { ...SLIME_TITLE, seed: 5 }, 'center');
+  drawText(g, 'WACK-', W / 2, 22, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
+  drawText(g, 'A-ZOMB', W / 2, 22 + 7 * 3 + 9, 3, { ...SLIME_TITLE, seed: 5 }, 'center');
 
   // demo zombi u bari na sredini
   const cx = W / 2;
@@ -700,13 +719,17 @@ function drawMenu(): void {
   const fake = { x: cx, y: cy };
   const px = Math.round(cx - PUDDLE_W / 2);
   g.drawImage(SPR.puddle.full, px, cy - PUDDLE_SURFACE);
-  if (up > 0) drawZombieInHole(fake, up, SPR.zombie, Math.round(Math.sin(clock / 150)));
+  if (up > 0) drawZombieInHole(fake, up, SPR.zombies[Math.floor(clock / 2400) % ZOMBIE_KINDS], Math.round(Math.sin(clock / 150)));
   g.drawImage(SPR.puddle.front, px, cy - PUDDLE_SURFACE);
 
   drawText(g, 'IMAŠ 1 MINUT.', W / 2, cy + 18, 1, GRAY, 'center');
   drawText(g, 'POGODAK DAJE VREME!', W / 2, cy + 29, 1, GRAY, 'center');
-  if (blink()) drawText(g, 'TAPNI DA POČNEŠ', W / 2, cy + 44, 1, WHITE, 'center');
-  drawText(g, `REKORD: ${best}`, W / 2, cy + 58, 1, GREEN, 'center');
+  if (playImg.complete && playImg.naturalWidth) {
+    const b = playButtonRect();
+    // dugme lagano "diše": pomera se za piksel gore-dole
+    g.drawImage(playImg, b.x, b.y + (Math.floor(clock / 450) % 2));
+  }
+  drawText(g, `REKORD: ${best}`, W / 2, cy + 76, 1, GREEN, 'center');
   drawText(g, 'HZS 2026', W / 2, H - 12, 1, GRAY, 'center');
   drawSpeaker(5, 6);
 }

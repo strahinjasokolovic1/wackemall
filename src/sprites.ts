@@ -1,15 +1,6 @@
 import { C } from './palette';
+import { ZOMBIE_ART } from './zombie-art';
 import { emptyGrid, gridToSprite, hash, noise, outline, type Grid, type Sprite } from './pixel';
-
-// ---------------------------------------------------------------------------
-// Sluzavi zombi (podigne se iz bare). Sve je proceduralno, ali deterministicki,
-// pa sprajt uvek izgleda isto.
-// ---------------------------------------------------------------------------
-
-export const ZOMBIE_W = 42;
-export const ZOMBIE_H = 46;
-/** Red u sprajtu zombija koji stoji u ravni sa sredinom bare. */
-export const ZOMBIE_BASE = 42;
 
 function ell(x: number, y: number, cx: number, cy: number, rx: number, ry: number): number {
   const dx = (x + 0.5 - cx) / rx;
@@ -17,134 +8,86 @@ function ell(x: number, y: number, cx: number, cy: number, rx: number, ry: numbe
   return dx * dx + dy * dy;
 }
 
-function zombieShape(x: number, y: number): boolean {
-  // glava (nagnuta udesno, kao na referenci)
-  if (ell(x, y, 20, 12, 11.5, 10.5) <= 1) return true;
-  // njuska / gornja vilica
-  if (ell(x, y, 29, 14, 9, 5.5) <= 1) return true;
-  // donja vilica (visi i kaplje)
-  if (ell(x, y, 27, 24.5, 8, 4.5) <= 1) return true;
-  // telo koje se razliva u baru
-  if (y >= 16) {
-    const t = y - 16;
-    const cx = 20 - t * 0.06;
-    const flare = Math.max(0, y - 30);
-    let half = 10 + flare * flare * 0.055 + flare * 0.2 + Math.sin(y * 0.9) * 0.6;
-    half = Math.min(half, 20.5);
-    if (Math.abs(x + 0.5 - cx) <= half) return true;
+// ---------------------------------------------------------------------------
+// Sluzavi zombiji (podizu se iz bare): tri nacrtana lika (src/zombie-art.ts).
+// Vidi se samo glava, ramena i ruke; telo se razliva u sluz na dnu pa se stapa sa barom.
+// ---------------------------------------------------------------------------
+
+/** Svaki piksel crteza je ovoliko piksela na platnu. */
+const ZOMBIE_SCALE = 2;
+/** Dodatni pikseli (u crtezu) sa svake strane za lokvu sluzi oko tela. */
+const GOO_PAD = 2;
+/** Redovi sluzi ispod izrezanog tela. */
+const GOO_ROWS = 3;
+
+const ART_COLORS: Record<string, string> = {
+  k: C.black,
+  g: C.green,
+  d: C.darkGreen,
+  l: C.lightGreen,
+  s: C.gray,
+  t: C.darkGray,
+  p: C.purple,
+  q: C.darkPurple,
+  m: C.lightPurple,
+};
+
+const ART_W = ZOMBIE_ART[0][0].length;
+const ART_H = ZOMBIE_ART[0].length;
+
+export const ZOMBIE_KINDS = ZOMBIE_ART.length;
+export const ZOMBIE_W = (ART_W + GOO_PAD * 2) * ZOMBIE_SCALE;
+export const ZOMBIE_H = (ART_H + GOO_ROWS) * ZOMBIE_SCALE;
+/** Red u sprajtu zombija koji stoji u ravni sa sredinom bare. */
+export const ZOMBIE_BASE = ZOMBIE_H - 4;
+
+export function makeZombie(kind: number): Sprite {
+  const art = ZOMBIE_ART[kind % ZOMBIE_ART.length];
+  const gw = ART_W + GOO_PAD * 2;
+  const gh = ART_H + GOO_ROWS;
+  let grid: Grid = emptyGrid(gw, gh);
+
+  // crtez
+  for (let y = 0; y < ART_H; y++)
+    for (let x = 0; x < ART_W; x++) {
+      const ch = art[y][x];
+      if (ch !== '.') grid[y][x + GOO_PAD] = ART_COLORS[ch];
+    }
+
+  // donja ivica majice se topi u sluz: najpre je obrisemo
+  for (let x = 0; x < gw; x++) {
+    if (grid[ART_H - 1][x] === C.black) grid[ART_H - 1][x] = null;
   }
-  // kapljice sa vilice i glave
-  if (x === 30 && y >= 28 && y <= 32) return true;
-  if (x === 31 && y >= 28 && y <= 30) return true;
-  if (x === 24 && y >= 28 && y <= 30) return true;
-  if (x === 10 && y >= 15 && y <= 21) return true;
-  if (x === 9 && y >= 17 && y <= 19) return true;
-  return false;
-}
-
-function mouth(x: number, y: number): boolean {
-  // otvorena usta gledaju udesno: izmedju gornje i donje vilice
-  return ell(x, y, 36, 19.5, 11, 4) <= 1 && x >= 24;
-}
-
-function eyeSocket(x: number, y: number): boolean {
-  return ell(x, y, 24.5, 9.5, 3.4, 2.8) <= 1;
-}
-
-function brainPatch(x: number, y: number): boolean {
-  // ljubicasti "mozak" kao kod zombija na HZS sajtu
-  return ell(x, y, 14.5, 5, 6.5, 4.6) <= 1 && y <= 8;
-}
-
-export interface ZombieVariant {
-  dead?: boolean; // X oci + plazi jezik (kad ga udaris)
-}
-
-export function makeZombie(v: ZombieVariant = {}): Sprite {
-  const W = ZOMBIE_W;
-  const H = ZOMBIE_H;
-  const inside = (x: number, y: number) =>
-    x >= 0 && y >= 0 && x < W && y < H && zombieShape(x, y);
-  let grid: Grid = emptyGrid(W, H);
-
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (!inside(x, y)) continue;
-
-      // --- osnova: zelena sluz sa talasastim trakama
-      // nepravilne mrlje (kao na referenci) + svetlo sa gornje leve strane
-      const n = noise(x + y * 0.3, y * 1.3, 7, 11) * 0.8 + noise(x, y, 4, 5) * 0.2;
-      const light = -(x - 18) * 0.035 - (y - 20) * 0.012;
-      const v = (n - 0.5) * 2 + light;
+  // sluz koja se siri ispod ramena (kao lokva): svaki red je sirok za piksel-dva
+  const cx = gw / 2;
+  const top = ART_H - 1;
+  for (let r = 0; r < GOO_ROWS + 1; r++) {
+    const y = top + r;
+    const half = Math.min(gw / 2 - 0.5, 5.5 + r * 2.2) + Math.sin(r * 2.3) * 0.4;
+    for (let x = 0; x < gw; x++) {
+      if (Math.abs(x + 0.5 - cx) > half) continue;
+      if (grid[y][x] && r < 1) continue; // majica ostaje gde je bila
       let col: string = C.green;
-      if (v > 0.55) col = C.lightGreen;
-      else if (v < -0.4) col = C.darkGreen;
-      if (v < -0.85) col = C.slime;
-      // tanke tamne linije na ivicama mrlja (sluz se "preliva")
-      if (Math.abs(v + 0.1) < 0.06 && n < 0.5) col = C.darkPurple;
-
-      // ivice: odsjaj gore-levo, senka dole-desno
-      if (!inside(x - 1, y - 1)) col = C.lightGreen;
-      else if (!inside(x + 1, y + 1) || !inside(x + 1, y)) col = C.slime;
-      else if (!inside(x + 2, y + 1)) col = C.darkGreen;
-
-      // dno se stapa sa barom
-      if (y >= ZOMBIE_BASE - 2) col = C.darkGreen;
+      const n = noise(x, y, 3, 17);
+      if (n > 0.62) col = C.lightGreen;
+      else if (n < 0.34) col = C.darkGreen;
+      if (r >= GOO_ROWS) col = C.darkGreen;
       grid[y][x] = col;
     }
   }
-
-  // mozak
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (!inside(x, y) || !brainPatch(x, y)) continue;
-      let col: string = C.lightPurple;
-      if (!brainPatch(x + 1, y + 1)) col = C.purple;
-      const crack = (x + y * 2) % 5 === 0 || (x * 3 - y) % 7 === 0;
-      if (crack) col = C.darkPurple;
-      if (!brainPatch(x - 1, y - 1) && !crack) col = '#B44AB8';
-      grid[y][x] = col;
-    }
-
-  // usta
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (!mouth(x, y)) continue;
-      if (!inside(x, y)) continue;
-      // dubina: levo tamnije
-      grid[y][x] = x < 28 || (y < 18 && x < 33) ? C.darkPurple : x > 32 ? C.lightPurple : C.purple;
-    }
-  // usta seku siluetu: pikseli usta van tela ostaju prazni (otvorena vilica)
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (mouth(x, y) && x >= 36) grid[y][x] = null;
-    }
-
-  // oko
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (!eyeSocket(x, y)) continue;
-      grid[y][x] = eyeSocket(x - 1, y - 1) ? C.darkPurple : C.slime;
-    }
-  if (v.dead) {
-    // X oko
-    for (const [dx, dy] of [
-      [-1, -1], [0, 0], [1, 1], [1, -1], [-1, 1],
-    ]) grid[10 + dy][24 + dx] = C.lightGreen;
-    // jezik visi iz usta
-    for (const [x, y] of [
-      [29, 21], [30, 21], [31, 21], [29, 22], [30, 22], [31, 22], [30, 23], [31, 23], [30, 24],
-    ]) grid[y][x] = '#B44AB8';
-    grid[22][31] = C.lightPurple;
-  } else {
-    // zenica koja svetli
-    grid[9][25] = C.lightGreen;
-    grid[9][26] = C.lightGreen;
-    grid[10][25] = C.white;
+  // kapljice sluzi koje se cede niz majicu
+  for (const x of [GOO_PAD + 5, GOO_PAD + 12]) {
+    grid[ART_H - 3][x] = C.green;
+    grid[ART_H - 2][x] = C.darkGreen;
   }
 
   grid = outline(grid, C.black, true);
-  return gridToSprite(grid);
+
+  // uvecaj piksele
+  const out = emptyGrid(gw * ZOMBIE_SCALE, gh * ZOMBIE_SCALE);
+  for (let y = 0; y < out.length; y++)
+    for (let x = 0; x < out[0].length; x++) out[y][x] = grid[Math.floor(y / ZOMBIE_SCALE)][Math.floor(x / ZOMBIE_SCALE)];
+  return gridToSprite(out);
 }
 
 // ---------------------------------------------------------------------------
