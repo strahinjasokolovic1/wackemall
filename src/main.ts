@@ -64,13 +64,21 @@ const GRAY: TextStyle = { fill: C.gray };
 // Stanje igre
 // ---------------------------------------------------------------------------
 type Screen = 'menu' | 'play' | 'over';
-type Phase = 'wait' | 'warn' | 'rise' | 'up' | 'sink' | 'hit';
+type Phase = 'idle' | 'warn' | 'rise' | 'up' | 'sink' | 'hit';
 
 interface Hole {
   x: number; // centar
   y: number; // linija povrsine bare
   wobble: number; // ms preostalo za "drmanje" bare posle promasaja
-  stain: number; // ms preostalo za flekou posle udarca
+  stain: number; // ms preostalo za fleku posle udarca
+  // zombi u ovoj bari
+  phase: Phase;
+  t: number;
+  warn: number;
+  rise: number;
+  up: number;
+  hitX: number;
+  hitY: number;
 }
 
 interface Particle {
@@ -89,10 +97,16 @@ interface Popup {
   y: number;
   t: number;
   text: string;
+  small?: boolean;
 }
 
 const STORE_KEY = 'wackemall.rekord';
 const MUTE_KEY = 'wackemall.mute';
+
+/** Sat na pocetku: 1 minut. */
+const START_TIME = 60_000;
+/** Najvise vremena koje sat moze da ima (bonusi ne mogu beskonacno da ga pune). */
+const MAX_TIME = 60_000;
 
 function load(key: string): string | null {
   try {
@@ -115,19 +129,25 @@ let best = Number(load(STORE_KEY) ?? 0) || 0;
 let newBest = false;
 setMuted(load(MUTE_KEY) === '1');
 
-const holes: Hole[] = Array.from({ length: 6 }, () => ({ x: 0, y: 0, wobble: 0, stain: 0 }));
-
-const z = {
-  hole: -1,
-  phase: 'wait' as Phase,
+const holes: Hole[] = Array.from({ length: 6 }, () => ({
+  x: 0,
+  y: 0,
+  wobble: 0,
+  stain: 0,
+  phase: 'idle' as Phase,
   t: 0,
   warn: 0,
   rise: 0,
   up: 0,
-  gap: 0,
   hitX: 0,
   hitY: 0,
-};
+}));
+
+let timeLeft = START_TIME;
+let elapsed = 0; // ms od pocetka partije
+let spawnIn = 0; // ms do sledeceg zombija
+let lastTickSec = 0;
+let timeBonusFlash = 0;
 
 let particles: Particle[] = [];
 let popups: Popup[] = [];
@@ -135,6 +155,9 @@ let shake = 0;
 let flash = 0;
 let overT = 0; // ms od kraja igre
 let clock = 0; // ukupno vreme (animacije menija, treptanje)
+
+// HUD: epruveta sa sluzi = sat
+const TUBE = { x: 6, y: 42, w: 92, h: 10 };
 
 // ---------------------------------------------------------------------------
 // Raspored: 2 kolone x 3 reda, prilagodjen visini ekrana
@@ -154,7 +177,7 @@ function layout(): void {
   document.body.style.backgroundSize = `${4 * scale}px ${8 * scale}px`;
   if (tileImg.complete) tile = g.createPattern(tileImg, 'repeat');
 
-  const top = 58 + ZOMBIE_BASE - 4; // ispod HUD-a ima mesta za glavu zombija
+  const top = TUBE.y + TUBE.h + 6 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
   const bottom = H - 14;
   const gap = Math.min(72, (bottom - top) / 2);
   const mid = (top + bottom) / 2;
@@ -167,34 +190,58 @@ function layout(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Tezina raste sa poenima
+// Tezina: raste sa vremenom i poenima (0 = pocetak, 1 = najteze)
 // ---------------------------------------------------------------------------
-function nextZombie(): void {
-  let h = Math.floor(Math.random() * 6);
-  if (h === z.hole) h = (h + 1 + Math.floor(Math.random() * 5)) % 6;
-  const s = score;
-  z.hole = h;
-  z.phase = 'warn';
-  z.t = 0;
-  z.warn = Math.max(90, 280 - s * 7);
-  z.rise = Math.max(110, 250 - s * 4);
-  z.up = Math.max(360, 1000 - s * 20);
+function difficulty(): number {
+  return Math.min(1, Math.max(elapsed / 90_000, score / 80));
+}
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/** Koliko zombija sme da bude napolju u isto vreme: 1 -> 4. */
+function maxActive(): number {
+  return Math.min(4, 1 + Math.floor(difficulty() * 3.4));
+}
+
+/** Bonus vreme za pogodak: sto dalje odmakne igra, manje vremena po zombiju. */
+function timeBonus(): number {
+  // uvek manje od tempa kojim zombiji izlaze, pa sat na kraju ipak istekne
+  if (score < 20) return 500;
+  if (score < 50) return 300;
+  return 200;
+}
+
+function activeCount(): number {
+  return holes.filter((h) => h.phase !== 'idle' && h.phase !== 'hit').length;
+}
+
+function spawnZombie(): void {
+  const free = holes.map((h, i) => (h.phase === 'idle' ? i : -1)).filter((i) => i >= 0);
+  if (free.length === 0) return;
+  const h = holes[free[Math.floor(Math.random() * free.length)]];
+  const d = difficulty();
+  h.phase = 'warn';
+  h.t = 0;
+  h.warn = lerp(260, 90, d);
+  h.rise = lerp(240, 110, d);
+  h.up = lerp(1150, 430, d) * (0.85 + Math.random() * 0.3);
 }
 
 function startGame(): void {
   screen = 'play';
   score = 0;
   newBest = false;
+  timeLeft = START_TIME;
+  elapsed = 0;
+  spawnIn = 500;
+  lastTickSec = 0;
   particles = [];
   popups = [];
   holes.forEach((h) => {
     h.stain = 0;
     h.wobble = 0;
+    h.phase = 'idle';
+    h.t = 0;
   });
-  z.hole = -1;
-  z.phase = 'wait';
-  z.t = 0;
-  z.gap = 500;
 }
 
 function gameOver(): void {
@@ -202,29 +249,35 @@ function gameOver(): void {
   overT = 0;
   shake = 350;
   flash = 120;
+  // zombiji koji su napolju se povuku u bare
+  holes.forEach((h) => {
+    if (h.phase === 'warn' || h.phase === 'hit') h.phase = 'idle';
+    else if (h.phase === 'rise' || h.phase === 'up') {
+      h.phase = 'sink';
+      h.t = 0;
+    }
+  });
+  sfx.gameOver();
   if (score > best) {
     best = score;
     newBest = true;
     save(STORE_KEY, String(best));
-    sfx.gameOver();
     sfx.record();
-  } else {
-    sfx.gameOver();
   }
   if (navigator.vibrate) navigator.vibrate([60, 40, 120]);
 }
 
 /** Koliko je zombija izaslo iz bare (0..1). */
-function zombieUp(): number {
-  switch (z.phase) {
+function zombieUp(h: Hole): number {
+  switch (h.phase) {
     case 'rise': {
-      const k = Math.min(1, z.t / z.rise);
+      const k = Math.min(1, h.t / h.rise);
       return 1 - (1 - k) * (1 - k);
     }
     case 'up':
       return 1;
     case 'sink': {
-      const k = Math.min(1, z.t / z.rise);
+      const k = Math.min(1, h.t / h.rise);
       return 1 - k * k;
     }
     default:
@@ -232,21 +285,35 @@ function zombieUp(): number {
   }
 }
 
-function whack(px: number, py: number): void {
-  const h = holes[z.hole];
+function isHittable(h: Hole): boolean {
+  return (h.phase === 'rise' || h.phase === 'up' || h.phase === 'sink') && zombieUp(h) > 0.12;
+}
+
+function whack(h: Hole, px: number, py: number): void {
+  const up = zombieUp(h);
   score++;
-  z.phase = 'hit';
-  z.t = 0;
-  z.hitX = px;
-  z.hitY = py;
-  z.gap = Math.max(70, 330 - score * 9);
+  h.phase = 'hit';
+  h.t = 0;
+  h.hitX = px;
+  h.hitY = py;
   h.stain = 1400;
   shake = 90;
   sfx.splat(score);
   if (navigator.vibrate) navigator.vibrate(25);
 
+  // svaki pogodak vraca malo vremena na sat
+  const bonus = timeBonus();
+  timeLeft = Math.min(MAX_TIME, timeLeft + bonus);
+  timeBonusFlash = 250;
+  popups.push({
+    x: TUBE.x + TUBE.w - 10,
+    y: TUBE.y + TUBE.h + 3,
+    t: 0,
+    text: `+${bonus / 1000}S`,
+    small: true,
+  });
+
   // splash: kapljice lete na sve strane i padaju nazad na zemlju
-  const up = zombieUp();
   const cy = h.y - ZOMBIE_BASE * up * 0.55;
   const n = 26;
   for (let i = 0; i < n; i++) {
@@ -304,16 +371,16 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   // igra: koja bara je pogodjena?
-  // (ako se zone preklapaju, prednost ima bara u kojoj je zombi)
+  // (ako se zone preklapaju, prednost ima bara u kojoj je zombi napolju)
   const inHole = (h: Hole) => Math.abs(x - h.x) <= 32 && y >= h.y - ZOMBIE_BASE - 8 && y <= h.y + 16;
-  let idx = z.hole >= 0 && inHole(holes[z.hole]) ? z.hole : -1;
-  if (idx < 0) idx = holes.findIndex(inHole);
-  if (idx < 0) return;
-  const hittable = (z.phase === 'rise' || z.phase === 'up' || z.phase === 'sink') && zombieUp() > 0.12;
-  if (idx === z.hole && hittable) {
-    whack(x, y);
-  } else {
-    holes[idx].wobble = 160;
+  const target = holes.find((h) => inHole(h) && isHittable(h));
+  if (target) {
+    whack(target, x, y);
+    return;
+  }
+  const empty = holes.find(inHole);
+  if (empty) {
+    empty.wobble = 160;
     sfx.miss();
   }
 });
@@ -321,10 +388,49 @@ canvas.addEventListener('pointerdown', (e) => {
 // ---------------------------------------------------------------------------
 // Update
 // ---------------------------------------------------------------------------
+function updateHole(h: Hole, dt: number): void {
+  h.t += dt;
+  switch (h.phase) {
+    case 'warn':
+      if (h.t >= h.warn) {
+        h.phase = 'rise';
+        h.t = 0;
+        sfx.rise();
+      }
+      break;
+    case 'rise':
+      if (h.t >= h.rise) {
+        h.phase = 'up';
+        h.t = 0;
+      }
+      break;
+    case 'up':
+      if (h.t >= h.up) {
+        h.phase = 'sink';
+        h.t = 0;
+      }
+      break;
+    case 'sink':
+      // pobegao je nazad u baru: bez poena (a vreme tece dalje)
+      if (h.t >= h.rise) {
+        h.phase = 'idle';
+        h.t = 0;
+      }
+      break;
+    case 'hit':
+      if (h.t >= 160) {
+        h.phase = 'idle';
+        h.t = 0;
+      }
+      break;
+  }
+}
+
 function update(dt: number): void {
   clock += dt;
   shake = Math.max(0, shake - dt);
   flash = Math.max(0, flash - dt);
+  timeBonusFlash = Math.max(0, timeBonusFlash - dt);
   for (const h of holes) {
     h.wobble = Math.max(0, h.wobble - dt);
     h.stain = Math.max(0, h.stain - dt);
@@ -348,48 +454,33 @@ function update(dt: number): void {
 
   if (screen === 'over') {
     overT += dt;
+    for (const h of holes) if (h.phase === 'sink') updateHole(h, dt);
     return;
   }
   if (screen !== 'play') return;
 
-  z.t += dt;
-  switch (z.phase) {
-    case 'wait':
-      if (z.t >= z.gap) nextZombie();
-      break;
-    case 'warn':
-      if (z.t >= z.warn) {
-        z.phase = 'rise';
-        z.t = 0;
-        sfx.rise();
-      }
-      break;
-    case 'rise':
-      if (z.t >= z.rise) {
-        z.phase = 'up';
-        z.t = 0;
-      }
-      break;
-    case 'up':
-      if (z.t >= z.up) {
-        z.phase = 'sink';
-        z.t = 0;
-      }
-      break;
-    case 'sink':
-      if (z.t >= z.rise) {
-        // zombi se vratio u baru, a nije udaren: kraj igre
-        z.phase = 'up';
-        z.t = 0;
-        gameOver();
-      }
-      break;
-    case 'hit':
-      if (z.t >= 160) {
-        z.phase = 'wait';
-        z.t = 0;
-      }
-      break;
+  // sat otkucava
+  elapsed += dt;
+  timeLeft -= dt;
+  const sec = Math.ceil(timeLeft / 1000);
+  if (sec <= 10 && sec > 0 && sec !== lastTickSec) {
+    lastTickSec = sec;
+    sfx.tick(sec <= 3);
+  }
+  if (timeLeft <= 0) {
+    timeLeft = 0;
+    gameOver();
+    return;
+  }
+
+  for (const h of holes) updateHole(h, dt);
+
+  // novi zombiji: sve cesce i vise njih odjednom
+  spawnIn -= dt;
+  if (spawnIn <= 0 && activeCount() < maxActive()) {
+    spawnZombie();
+    const d = difficulty();
+    spawnIn = lerp(850, 260, d) * (0.7 + Math.random() * 0.6);
   }
 }
 
@@ -414,7 +505,7 @@ function drawSteppedAlpha(a: number, fn: () => void): void {
   g.globalAlpha = 1;
 }
 
-function drawZombieInHole(h: Hole, up: number, spr: Sprite, sway = 0): void {
+function drawZombieInHole(h: { x: number; y: number }, up: number, spr: Sprite, sway = 0): void {
   const zx = Math.round(h.x - ZOMBIE_W / 2 + 1 + sway);
   const hidden = (1 - up) * (ZOMBIE_BASE + 2);
   const zy = Math.round(h.y - ZOMBIE_BASE + hidden);
@@ -444,9 +535,8 @@ function drawHole(i: number): void {
   }
 
   // upozorenje: bara mehuri pre nego sto zombi izadje
-  const active = screen !== 'menu' && z.hole === i;
   let bulge = 0;
-  if (active && z.phase === 'warn') bulge = Math.floor(z.t / 60) % 2;
+  if (h.phase === 'warn') bulge = Math.floor(h.t / 60) % 2;
   g.drawImage(SPR.puddle.full, px, py - bulge);
 
   // mehurici u mirovanju
@@ -462,20 +552,20 @@ function drawHole(i: number): void {
   }
 
   // zombi
-  if (active) {
-    const up = zombieUp();
-    if (z.phase === 'hit') {
+  if (h.phase !== 'idle' && h.phase !== 'warn') {
+    const up = zombieUp(h);
+    if (h.phase === 'hit') {
       // spljosti se pa nestane
-      const k = z.t / 160;
+      const k = h.t / 160;
       if (k < 1) {
         const sw = Math.round(ZOMBIE_W * (1 + k * 0.5));
         const sh = Math.round(ZOMBIE_H * (0.6 - k * 0.45));
         g.drawImage(SPR.zombieDead, Math.round(h.x - sw / 2), h.y + 3 - sh, sw, sh);
       }
     } else if (up > 0) {
-      const sway = z.phase === 'up' ? Math.round(Math.sin(z.t / 120)) : 0;
+      const sway = h.phase === 'up' ? Math.round(Math.sin(h.t / 120)) : 0;
       // isteze se dok izlazi (sluz)
-      if (z.phase === 'rise' && up < 0.9) {
+      if (h.phase === 'rise' && up < 0.9) {
         const sh = Math.round(ZOMBIE_H * (0.8 + up * 0.2));
         const sw = Math.round(ZOMBIE_W * (1.1 - up * 0.1));
         const hidden = (1 - up) * (ZOMBIE_BASE + 2);
@@ -502,6 +592,52 @@ function drawHUD(): void {
   // rekord (desno)
   drawText(g, 'REKORD', W - 5, 6, 1, GRAY, 'right');
   drawText(g, String(best), W - 5, 16, 1, GREEN, 'right');
+  drawTimer();
+}
+
+/** Sat: epruveta puna sluzi koja se prazni (kao epruvete na HZS prijavi). */
+function drawTimer(): void {
+  const { x, y, w, h } = TUBE;
+  const k = Math.max(0, Math.min(1, timeLeft / MAX_TIME));
+  const hurry = timeLeft <= 10_000;
+  const px = (dx: number, dy: number, ww: number, hh: number, c: string) => {
+    g.fillStyle = c;
+    g.fillRect(x + dx, y + dy, ww, hh);
+  };
+  // staklo: crna spoljna, bela ivica, tamna unutrasnjost
+  px(-1, -1, w + 2, h + 2, C.black);
+  px(0, 0, w, h, C.white);
+  px(1, 1, w - 2, h - 2, C.darkPurple);
+  // grlo epruvete levo (prsten)
+  px(-3, -3, 5, h + 6, C.black);
+  px(-2, -2, 3, h + 4, C.white);
+  px(-1, -1, 1, h + 2, C.gray);
+
+  // sluz
+  const inner = w - 4;
+  const fw = Math.round(inner * k);
+  if (fw > 0) {
+    const main = hurry && blink(400) ? C.lightPurple : timeBonusFlash > 0 ? C.lightGreen : C.green;
+    const dark = hurry && blink(400) ? C.purple : C.darkGreen;
+    px(2, 2, fw, h - 4, main);
+    px(2, h - 4, fw, 2, dark);
+    px(2, 2, fw, 1, C.lightGreen);
+    // mehurici u sluzi
+    for (let i = 0; i < 5; i++) {
+      const bx = 4 + ((i * 17 + Math.floor(clock / 90) * (i + 1)) % Math.max(1, fw - 4));
+      if (bx < fw) px(bx, 3 + (i % 3), 1, 1, C.lightGreen);
+    }
+    // talasic na vrhu sluzi
+    px(1 + fw, 3 + (Math.floor(clock / 150) % 2), 1, h - 6, main);
+  }
+  // odsjaj na staklu
+  px(3, 1, Math.max(0, w - 10), 1, C.white);
+
+  // brojka: sekunde
+  const sec = Math.ceil(timeLeft / 1000);
+  const label = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  const style = hurry && blink(400) ? { fill: C.lightPurple, shade: C.purple } : WHITE;
+  drawText(g, label, W - 5, y + 1, 1, style, 'right');
 }
 
 function drawSpeaker(x: number, y: number): void {
@@ -530,12 +666,18 @@ function drawEffects(): void {
     const a = p.landed ? Math.min(1, p.life / 450) : 1;
     drawSteppedAlpha(a, () => g.drawImage(p.spr, Math.round(p.x), Math.round(p.y)));
   }
-  if (z.phase === 'hit' && z.t < 90) {
-    g.drawImage(SPR.impact, Math.round(z.hitX - 10), Math.round(z.hitY - 10));
+  for (const h of holes) {
+    if (h.phase === 'hit' && h.t < 90) {
+      g.drawImage(SPR.impact, Math.round(h.hitX - 10), Math.round(h.hitY - 10));
+    }
   }
   for (const p of popups) {
-    const yy = p.y - Math.floor(p.t / 40);
-    drawText(g, p.text, p.x, yy, 2, { ...GREEN, bold: true }, 'center');
+    if (p.small) {
+      drawText(g, p.text, p.x, p.y + Math.floor(p.t / 60), 1, WHITE, 'center');
+    } else {
+      const yy = p.y - Math.floor(p.t / 40);
+      drawText(g, p.text, p.x, yy, 2, { ...GREEN, bold: true }, 'center');
+    }
   }
 }
 
@@ -549,20 +691,22 @@ function drawMenu(): void {
 
   // demo zombi u bari na sredini
   const cx = W / 2;
-  const cy = Math.round(H * 0.58);
+  const cy = Math.round(H * 0.5);
   const cycle = clock % 2400;
   let up = 0;
   if (cycle < 300) up = cycle / 300;
   else if (cycle < 1700) up = 1;
   else if (cycle < 2000) up = 1 - (cycle - 1700) / 300;
-  const fake: Hole = { x: cx, y: cy, wobble: 0, stain: 0 };
+  const fake = { x: cx, y: cy };
   const px = Math.round(cx - PUDDLE_W / 2);
   g.drawImage(SPR.puddle.full, px, cy - PUDDLE_SURFACE);
   if (up > 0) drawZombieInHole(fake, up, SPR.zombie, Math.round(Math.sin(clock / 150)));
   g.drawImage(SPR.puddle.front, px, cy - PUDDLE_SURFACE);
 
-  if (blink()) drawText(g, 'TAPNI DA POČNEŠ', W / 2, cy + 22, 1, WHITE, 'center');
-  drawText(g, `REKORD: ${best}`, W / 2, cy + 38, 1, GREEN, 'center');
+  drawText(g, 'IMAŠ 1 MINUT.', W / 2, cy + 18, 1, GRAY, 'center');
+  drawText(g, 'POGODAK DAJE VREME!', W / 2, cy + 29, 1, GRAY, 'center');
+  if (blink()) drawText(g, 'TAPNI DA POČNEŠ', W / 2, cy + 44, 1, WHITE, 'center');
+  drawText(g, `REKORD: ${best}`, W / 2, cy + 58, 1, GREEN, 'center');
   drawText(g, 'HZS 2026', W / 2, H - 12, 1, GRAY, 'center');
   drawSpeaker(5, 6);
 }
@@ -594,19 +738,20 @@ function drawGameOver(): void {
   if (overT < 350) return;
 
   const pw = 116;
-  const ph = 108;
+  const ph = 120;
   const px = Math.round((W - pw) / 2);
   const py = Math.round((H - ph) / 2) - 8;
   drawPanel(px, py, pw, ph);
   drawText(g, 'KRAJ', W / 2, py + 10, 2, { ...SLIME_TITLE, bold: true, seed: 9 }, 'center');
   drawText(g, 'IGRE!', W / 2, py + 32, 2, { ...SLIME_TITLE, bold: true, seed: 4 }, 'center');
-  drawText(g, `POENI: ${score}`, W / 2, py + 58, 1, WHITE, 'center');
+  drawText(g, 'VREME JE ISTEKLO', W / 2, py + 56, 1, { fill: C.lightGreen }, 'center');
+  drawText(g, `POENI: ${score}`, W / 2, py + 70, 1, WHITE, 'center');
   if (newBest) {
-    if (blink(500)) drawText(g, 'NOVI REKORD!', W / 2, py + 72, 1, GREEN, 'center');
+    if (blink(500)) drawText(g, 'NOVI REKORD!', W / 2, py + 84, 1, GREEN, 'center');
   } else {
-    drawText(g, `REKORD: ${best}`, W / 2, py + 72, 1, GREEN, 'center');
+    drawText(g, `REKORD: ${best}`, W / 2, py + 84, 1, GREEN, 'center');
   }
-  if (overT > 900 && blink()) drawText(g, 'TAPNI ZA NOVU IGRU', W / 2, py + 90, 1, WHITE, 'center');
+  if (overT > 900 && blink()) drawText(g, 'TAPNI ZA NOVU IGRU', W / 2, py + 102, 1, WHITE, 'center');
 }
 
 function render(): void {
@@ -658,6 +803,6 @@ requestAnimationFrame(frame);
 // za testiranje u konzoli
 (window as unknown as { __game: unknown }).__game = {
   get state() {
-    return { screen, score, best, phase: z.phase, hole: z.hole, holes };
+    return { screen, score, best, timeLeft, holes };
   },
 };
