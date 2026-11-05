@@ -22,8 +22,10 @@ import { isMuted, setMuted, sfx, unlockAudio } from './audio';
 // ---------------------------------------------------------------------------
 // Platno: mala logicka rezolucija (pixel art), CSS je uvecava bez zamucenja.
 // ---------------------------------------------------------------------------
-const W = 128;
+// Portret (telefon): 128 px sirine. Siroki ekran (racunar): vece platno sa 3 reda x 2 bare.
+let W = 128;
 let H = 256;
+let wide = false;
 let scale = 1;
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -107,7 +109,7 @@ interface Popup {
 
 /** Zombi sa X ocima: pokazuje se kad ga udarimo. */
 const ZOMBIE_DEAD = 2;
-const MUTE_KEY = 'wack-a-zomb.mute';
+const MUTE_KEY = 'whack-a-zomb.mute';
 
 /** Sat na pocetku: 1 minut. */
 const START_TIME = 60_000;
@@ -168,13 +170,20 @@ let clock = 0; // ukupno vreme (animacije menija, treptanje)
 const TUBE = { x: 6, y: 42, w: 92, h: 10 };
 
 // ---------------------------------------------------------------------------
-// Raspored: 2 kolone x 3 reda, prilagodjen visini ekrana
+// Raspored: telefon 2 kolone x 3 reda, racunar 3 kolone x 2 reda
 // ---------------------------------------------------------------------------
 function layout(): void {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const aspect = vh / vw;
-  H = Math.round(Math.min(290, Math.max(240, W * aspect)));
+  wide = vw / vh > 1.15;
+  if (wide) {
+    H = 196;
+    W = Math.round(Math.min(320, Math.max(232, (H * vw) / vh)));
+  } else {
+    W = 128;
+    H = Math.round(Math.min(290, Math.max(240, W * (vh / vw))));
+  }
+  TUBE.w = W - 36; // epruveta se rasteze sa platnom (u portretu 92)
   canvas.width = W;
   canvas.height = H;
   g.imageSmoothingEnabled = false;
@@ -187,6 +196,15 @@ function layout(): void {
 
   const top = TUBE.y + TUBE.h + 6 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
   const bottom = H - 14;
+  if (wide) {
+    // 3 kolone x 2 reda
+    for (let i = 0; i < 6; i++) {
+      holes[i].x = Math.round(W * (1 / 6 + (i % 3) / 3));
+      holes[i].y = Math.round(i < 3 ? top : bottom);
+    }
+    return;
+  }
+  // 2 kolone x 3 reda
   const gap = Math.min(72, (bottom - top) / 2);
   const mid = (top + bottom) / 2;
   const cols = [32, W - 32];
@@ -349,11 +367,16 @@ function toLogical(e: PointerEvent): { x: number; y: number } {
   return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
 }
 
+/** Visina bare demo zombija na meniju. */
+function menuCy(): number {
+  return wide ? 96 : Math.round(H * 0.5);
+}
+
 /** Dugme IGRAJ na pocetnom ekranu (centar, ispod teksta). */
 function playButtonRect(): { x: number; y: number; w: number; h: number } {
   const w = playImg.naturalWidth || 82;
   const h = playImg.naturalHeight || 27;
-  return { x: Math.round((W - w) / 2), y: Math.round(H * 0.5) + 40, w, h };
+  return { x: Math.round((W - w) / 2), y: menuCy() + 40, w, h };
 }
 
 function inMuteButton(x: number, y: number): boolean {
@@ -705,12 +728,16 @@ function blink(period = 900): boolean {
 }
 
 function drawMenu(): void {
-  drawText(g, 'WACK-', W / 2, 22, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
-  drawText(g, 'A-ZOMB', W / 2, 22 + 7 * 3 + 9, 3, { ...SLIME_TITLE, seed: 5 }, 'center');
+  if (wide) {
+    drawText(g, 'WHACK-A-ZOMB', W / 2, 12, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
+  } else {
+    drawText(g, 'WHACK-', W / 2, 22, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
+    drawText(g, 'A-ZOMB', W / 2, 22 + 7 * 3 + 9, 3, { ...SLIME_TITLE, seed: 5 }, 'center');
+  }
 
   // demo zombi u bari na sredini
   const cx = W / 2;
-  const cy = Math.round(H * 0.5);
+  const cy = menuCy();
   const cycle = clock % 2400;
   let up = 0;
   if (cycle < 300) up = cycle / 300;

@@ -1,6 +1,6 @@
-# wack-a-zomb
+# whack-a-zomb
 
-**Wack-a-zomb** – pixel art "whack-a-mole" igrica za telefon, u stilu sajta [HZS 2026](https://github.com/strahinjasokolovic1/hzs-2026).
+**Whack-a-zomb** – pixel art "whack-a-mole" igrica za telefon, u stilu sajta [HZS 2026](https://github.com/strahinjasokolovic1/hzs-2026).
 
 ## Kako se igra
 
@@ -17,7 +17,7 @@ Klasičan whack-a-mole, samo sa sluzavim zombijima:
 
 ## Dizajn
 
-- Sve je pixel art: igra se crta na malom platnu (128 px širine) koje se uvećava bez zamućenja.
+- Sve je pixel art: igra se crta na malom platnu (128 px širine na telefonu, do 320 px na računaru, gde je raspored 3 x 2 bare) koje se uvećava bez zamućenja.
 - Paleta, pozadina (pločica `pozadina-sara.png`) i zeleni "sluzavi" naslovi su preuzeti sa HZS 2026 sajta.
 - Zombi, bare, splash i font (sa č, ć, š, ž, đ) se generišu u kodu (`src/sprites.ts`, `src/font.ts`).
 - Zvukovi su 8-bit, generisani preko WebAudio (`src/audio.ts`), bez audio fajlova.
