@@ -73,6 +73,10 @@ export const sfx = {
     tone('square', 262, 247, 0.18, 0.08, 0.4);
     tone('square', 196, 98, 0.5, 0.09, 0.6);
   },
+  /** Otkucaj sata u poslednjih 10 sekundi */
+  tick(urgent: boolean): void {
+    tone('square', urgent ? 1320 : 990, urgent ? 1320 : 990, 0.04, 0.05);
+  },
   record(): void {
     [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.1, 0.06, 0.9 + i * 0.1));
   },
