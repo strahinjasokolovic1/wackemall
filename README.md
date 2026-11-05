@@ -4,16 +4,12 @@
 
 ## Kako se igra
 
-Klasičan whack-a-mole, samo sa sluzavim zombijima:
-
-- Na ekranu je 6 bara zelene sluzi (slajmovi bez glave), iz kojih izlaze zombiji.
-- **Sat otkucava 1 minut** (epruveta sa sluzi gore se prazni).
-- Tapni zombija dok je napolju: rasprsne se (splash) i dobijaš **+1 poen** i malo **vremena na satu**
-  (+0,5 s na početku, kasnije +0,3 s pa +0,2 s; sat ne može preko 1 minuta).
-- Zombi koji pobegne nazad u baru ne donosi ništa, a vreme teče dalje.
-- Kako igra odmiče, zombiji su sve brži i izlazi ih **sve više odjednom** (do 4).
-- Igra traje dok **vreme ne istekne**. Poslednjih 10 sekundi sat treperi i otkucava.
-- Rekord se pamti na uređaju. Ikonica zvučnika gore levo uključuje/isključuje zvuk.
+- Na ekranu je 6 bara zelene sluzi (slajmovi bez glave).
+- Iz jedne bare izlazi sluzavi zombi. Tapni ga pre nego što se vrati u baru:
+  zombi se rasprsne (splash), dobijaš **+1 poen** i odmah izlazi sledeći.
+- Ako zombi izađe i vrati se u baru a da ga nisi udario – **kraj igre**.
+- Što više poena, zombiji su brži. Rekord se pamti na uređaju.
+- Ikonica zvučnika gore levo uključuje/isključuje zvuk.
 
 ## Dizajn
 
