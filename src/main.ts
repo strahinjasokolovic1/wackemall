@@ -250,7 +250,7 @@ function spawnZombie(): void {
   h.t = 0;
   h.warn = lerp(355, 160, d);
   h.rise = lerp(475, 240, d);
-  h.up = lerp(1150, 430, d) * (0.85 + Math.random() * 0.3);
+  h.up = lerp(1380, 515, d) * (0.85 + Math.random() * 0.3);
 }
 
 function startGame(): void {
