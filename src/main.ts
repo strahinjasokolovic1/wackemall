@@ -13,6 +13,7 @@ import {
   makeSplat,
   makeZombie,
   PLATFORM_DRIP_MAX,
+  PLATFORM_FRAMES,
   PUDDLE_SURFACE,
   PUDDLE_W,
   ZOMBIE_BASE,
@@ -67,6 +68,7 @@ const HOLE_COUNT = COLS * ROWS;
 
 // Sluzava platforma ispod rupa: pravi se pri promeni rasporeda, a crta jednim drawImage.
 let platform: Sprite | null = null;
+let platformFrames: Sprite[] = [];
 let platformX = 0;
 let platformY = 0;
 
@@ -233,7 +235,9 @@ function layout(): void {
   platformY = Math.round(holes[0].y - 26);
   const pw = Math.min(W, Math.round(right)) - platformX;
   const ph = Math.round(holes[HOLE_COUNT - 1].y + 16) - platformY;
-  platform = makePlatform(pw, ph);
+  // kadrovi animacije tecnosti se iscrtaju jednom, u igri se samo smenjuju
+  platformFrames = Array.from({ length: PLATFORM_FRAMES }, (_, f) => makePlatform(pw, ph, f));
+  platform = platformFrames[0];
 }
 
 // ---------------------------------------------------------------------------
@@ -602,10 +606,6 @@ function drawHole(i: number): void {
   const px = Math.round(h.x - PUDDLE_W / 2);
   const py = h.y - PUDDLE_SURFACE;
 
-  // senka ispod bare
-  g.fillStyle = 'rgba(28,22,13,0.55)';
-  g.fillRect(px + 4, py + 15, PUDDLE_W - 8, 3);
-
   // fleka posle udarca (ispod bare)
   if (h.stain > 0) {
     drawSteppedAlpha(Math.min(1, h.stain / 700), () =>
@@ -803,37 +803,41 @@ function drawPlatformBubbles(): void {
   if (!platform) return;
   const pw = platform.width;
   const ph = platform.height - PLATFORM_DRIP_MAX - 8;
-  for (let i = 0; i < 7; i++) {
-    const period = 1700 + i * 290;
-    const t = (clock + i * 613) % period;
-    const life = 900;
+  const px = (x: number, y: number, w: number, hh: number, c: string) => {
+    g.fillStyle = c;
+    g.fillRect(x, y, w, hh);
+  };
+  // sitni mehurici koji izranjaju iz tecnosti i pucaju (bez crne ivice, deo su sluzi)
+  for (let i = 0; i < 14; i++) {
+    const period = 1300 + i * 170;
+    const t = (clock + i * 397) % period;
+    const life = 700;
     if (t > life) continue;
-    const cycle = Math.floor((clock + i * 613) / period);
+    const cycle = Math.floor((clock + i * 397) / period);
     // novo mesto za svaki ciklus (deterministicki)
     const rx = Math.abs(Math.sin(cycle * 12.9898 + i * 78.233)) % 1;
     const ry = Math.abs(Math.sin(cycle * 39.346 + i * 11.135)) % 1;
-    const bx = platformX + 6 + Math.floor(rx * (pw - 12));
-    const by = platformY + 8 + Math.floor(ry * (ph - 8));
+    const bx = platformX + 5 + Math.floor(rx * (pw - 10));
+    const by = platformY + 7 + Math.floor(ry * (ph - 6));
     const k = t / life;
-    const r = k < 0.35 ? 1 : k < 0.75 ? 2 : 3;
-    if (k > 0.9) {
-      // pucanje: par kapljica oko mesta
-      g.fillStyle = C.lightGreen;
-      g.fillRect(bx - 3, by - 2, 1, 1);
-      g.fillRect(bx + 3, by - 2, 1, 1);
-      g.fillRect(bx, by - 4, 1, 1);
+    if (k > 0.88) {
+      // puc: dve kapljice
+      px(bx - 2, by - 1, 1, 1, C.lightGreen);
+      px(bx + 2, by - 1, 1, 1, C.lightGreen);
       continue;
     }
-    g.fillStyle = C.black;
-    g.fillRect(bx - r, by - r, r * 2 + 1, r * 2 + 1);
-    g.fillStyle = C.lightGreen;
-    g.fillRect(bx - r + 1, by - r, r * 2 - 1, r * 2 + 1);
-    g.fillRect(bx - r, by - r + 1, r * 2 + 1, r * 2 - 1);
-    g.fillStyle = r > 1 ? C.green : C.lightGreen;
-    g.fillRect(bx - r + 1, by - r + 1, r * 2 - 1, r * 2 - 1);
-    if (r > 1) {
-      g.fillStyle = C.white;
-      g.fillRect(bx - r + 1, by - r + 1, 1, 1);
+    if (k < 0.45 || i % 3 === 0) {
+      // mali: 2x2
+      px(bx, by, 2, 2, C.green);
+      px(bx, by, 1, 1, C.lightGreen);
+      px(bx + 1, by + 1, 1, 1, C.darkGreen);
+    } else {
+      // veci: 3x3 prsten
+      px(bx - 1, by - 1, 3, 3, C.lightGreen);
+      px(bx, by, 1, 1, C.green);
+      px(bx, by + 1, 2, 1, '#16A052');
+      px(bx + 1, by, 1, 1, '#16A052');
+      px(bx - 1, by - 1, 1, 1, C.white);
     }
   }
 }
@@ -924,7 +928,8 @@ function render(): void {
   } else {
     // redosled po y: gornji red pa donji (zombi iz donjeg reda prekriva gornji)
     if (platform) {
-      g.drawImage(platform, platformX, platformY);
+      const f = Math.floor(clock / 160) % PLATFORM_FRAMES;
+      g.drawImage(platformFrames[f] ?? platform, platformX, platformY);
       drawPlatformBubbles();
     }
     for (let i = 0; i < HOLE_COUNT; i++) drawHole(i);
