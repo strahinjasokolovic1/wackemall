@@ -75,7 +75,6 @@ type Phase = 'idle' | 'warn' | 'rise' | 'up' | 'sink' | 'hit';
 interface Hole {
   x: number; // centar
   y: number; // linija povrsine bare
-  wobble: number; // ms preostalo za "drmanje" bare posle promasaja
   stain: number; // ms preostalo za fleku posle udarca
   // zombi u ovoj bari
   phase: Phase;
@@ -105,6 +104,7 @@ interface Popup {
   t: number;
   text: string;
   small?: boolean;
+  color?: string;
 }
 
 /** Zombi sa X ocima: pokazuje se kad ga udarimo. */
@@ -141,7 +141,6 @@ setMuted(load(MUTE_KEY) === '1');
 const holes: Hole[] = Array.from({ length: 6 }, () => ({
   x: 0,
   y: 0,
-  wobble: 0,
   stain: 0,
   phase: 'idle' as Phase,
   kind: 0,
@@ -228,10 +227,13 @@ function maxActive(): number {
   return Math.min(4, 1 + Math.floor(difficulty() * 3.4 + 1.2));
 }
 
-/** Bonus vreme za pogodak: 0,1 s. */
+/** Bonus vreme za pogodak: +0,1 s. */
 function timeBonus(): number {
   return 100;
 }
+
+/** Kazna za zombija koji izadje i vrati se u baru neudaren: -0,5 s. */
+const ESCAPE_PENALTY = 500;
 
 function activeCount(): number {
   return holes.filter((h) => h.phase !== 'idle' && h.phase !== 'hit').length;
@@ -262,7 +264,6 @@ function startGame(): void {
   popups = [];
   holes.forEach((h) => {
     h.stain = 0;
-    h.wobble = 0;
     h.phase = 'idle';
     h.t = 0;
   });
@@ -320,7 +321,6 @@ function whack(h: Hole, px: number, py: number): void {
   h.hitX = px;
   h.hitY = py;
   h.stain = 1400;
-  shake = 90;
   sfx.splat(score);
   if (navigator.vibrate) navigator.vibrate(25);
 
@@ -419,7 +419,6 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const empty = holes.find(inHole);
   if (empty) {
-    empty.wobble = 160;
     sfx.miss();
   }
 });
@@ -450,10 +449,22 @@ function updateHole(h: Hole, dt: number): void {
       }
       break;
     case 'sink':
-      // pobegao je nazad u baru: bez poena (a vreme tece dalje)
+      // pobegao je nazad u baru neudaren: sat gubi pola sekunde
       if (h.t >= h.rise) {
         h.phase = 'idle';
         h.t = 0;
+        if (screen === 'play') {
+          timeLeft = Math.max(0, timeLeft - ESCAPE_PENALTY);
+          popups.push({
+            x: TUBE.x + TUBE.w - 10,
+            y: TUBE.y + TUBE.h + 3,
+            t: 0,
+            text: `-${ESCAPE_PENALTY / 1000}S`,
+            small: true,
+            color: '#D46BD8', // svetlija ljubicasta, da se vidi na tamnoj pozadini
+          });
+          sfx.miss();
+        }
       }
       break;
     case 'hit':
@@ -471,7 +482,6 @@ function update(dt: number): void {
   flash = Math.max(0, flash - dt);
   timeBonusFlash = Math.max(0, timeBonusFlash - dt);
   for (const h of holes) {
-    h.wobble = Math.max(0, h.wobble - dt);
     h.stain = Math.max(0, h.stain - dt);
   }
 
@@ -563,8 +573,7 @@ function drawZombieInHole(h: { x: number; y: number }, up: number, spr: Sprite, 
 function drawHole(i: number): void {
   const h = holes[i];
   const px = Math.round(h.x - PUDDLE_W / 2);
-  let py = h.y - PUDDLE_SURFACE;
-  if (h.wobble > 0) py += Math.floor(h.wobble / 40) % 2;
+  const py = h.y - PUDDLE_SURFACE;
 
   // senka ispod bare
   g.fillStyle = 'rgba(28,22,13,0.55)';
@@ -716,7 +725,7 @@ function drawEffects(): void {
   }
   for (const p of popups) {
     if (p.small) {
-      drawText(g, p.text, p.x, p.y + Math.floor(p.t / 60), 1, WHITE, 'center');
+      drawText(g, p.text, p.x, p.y + Math.floor(p.t / 60), 1, p.color ? { fill: p.color } : WHITE, 'center');
     } else {
       const yy = p.y - Math.floor(p.t / 40);
       drawText(g, p.text, p.x, yy, 2, { ...GREEN, bold: true }, 'center');

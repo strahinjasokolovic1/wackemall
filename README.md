@@ -10,7 +10,7 @@ Klasičan whack-a-mole, samo sa sluzavim zombijima:
 - **Sat otkucava 10 sekundi** (epruveta sa sluzi gore se prazni).
 - Tapni zombija dok je napolju: rasprsne se (splash) i dobijaš **+1 poen** i malo **vremena na satu**
   (+0,1 s po pogotku; sat ne može preko 10 sekundi).
-- Zombi koji pobegne nazad u baru ne donosi ništa, a vreme teče dalje.
+- Zombi koji izađe i vrati se u baru a da ga nisi udario **oduzima 0,5 s** sa sata.
 - Kako igra odmiče, zombiji su sve brži i izlazi ih **sve više odjednom** (po dvojica odmah od starta, do 4).
 - Igra traje dok **vreme ne istekne**. Poslednje 3 sekunde sat treperi i otkucava.
 - Rekord važi samo dok je igra otvorena (ne čuva se nigde). Ikonica zvučnika gore levo uključuje/isključuje zvuk.
