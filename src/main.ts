@@ -1,5 +1,6 @@
 import './style.css';
 import tileUrl from './assets/pozadina-sara.png';
+import graveUrl from './assets/spomenik.png';
 import playUrl from './assets/dugme-igraj.png';
 import { C } from './palette';
 import { ctx2d, type Sprite } from './pixel';
@@ -7,9 +8,11 @@ import { drawText, type TextStyle } from './font';
 import {
   makeDrop,
   makeImpact,
+  makePlatform,
   makePuddle,
   makeSplat,
   makeZombie,
+  PLATFORM_DRIP_MAX,
   PUDDLE_SURFACE,
   PUDDLE_W,
   ZOMBIE_BASE,
@@ -51,6 +54,21 @@ tileImg.onload = () => {
 
 const playImg = new Image();
 playImg.src = playUrl;
+
+// Grob sa HZS sajta (pravilnik): na njemu se ispisu poeni kad istekne vreme.
+const graveImg = new Image();
+graveImg.src = graveUrl;
+const GRAVE_SCALE = 2; // isti piksel kao zombiji
+
+/** Broj rupa: 3 x 3. */
+const COLS = 3;
+const ROWS = 3;
+const HOLE_COUNT = COLS * ROWS;
+
+// Sluzava platforma ispod rupa: pravi se pri promeni rasporeda, a crta jednim drawImage.
+let platform: Sprite | null = null;
+let platformX = 0;
+let platformY = 0;
 
 // ---------------------------------------------------------------------------
 // Stil teksta (kao naslovi na HZS sajtu: zelena sluz sa kapljicama)
@@ -138,7 +156,7 @@ let best = 0;
 let newBest = false;
 setMuted(load(MUTE_KEY) === '1');
 
-const holes: Hole[] = Array.from({ length: 6 }, () => ({
+const holes: Hole[] = Array.from({ length: HOLE_COUNT }, () => ({
   x: 0,
   y: 0,
   stain: 0,
@@ -177,13 +195,14 @@ function layout(): void {
   const vh = window.innerHeight;
   wide = vw / vh > 1.15;
   if (wide) {
-    H = 196;
-    W = Math.round(Math.min(320, Math.max(232, (H * vw) / vh)));
+    H = 280;
+    W = Math.round(Math.min(440, Math.max(300, (H * vw) / vh)));
   } else {
-    W = 128;
-    H = Math.round(Math.min(290, Math.max(240, W * (vh / vw))));
+    // 3 kolone bara: sire platno nego ranije (128), zato je sve malo sitnije
+    W = 176;
+    H = Math.round(Math.min(390, Math.max(310, W * (vh / vw))));
   }
-  TUBE.w = W - 36; // epruveta se rasteze sa platnom (u portretu 92)
+  TUBE.w = W - 36; // epruveta se rasteze sa platnom
   canvas.width = W;
   canvas.height = H;
   g.imageSmoothingEnabled = false;
@@ -194,25 +213,27 @@ function layout(): void {
   document.body.style.backgroundSize = `${4 * scale}px ${8 * scale}px`;
   if (tileImg.complete) tile = g.createPattern(tileImg, 'repeat');
 
-  const top = TUBE.y + TUBE.h + 6 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
-  const bottom = H - 14;
-  if (wide) {
-    // 3 kolone x 2 reda
-    for (let i = 0; i < 6; i++) {
-      holes[i].x = Math.round(W * (1 / 6 + (i % 3) / 3));
-      holes[i].y = Math.round(i < 3 ? top : bottom);
-    }
-    return;
-  }
-  // 2 kolone x 3 reda
-  const gap = Math.min(72, (bottom - top) / 2);
+  // 3 x 3 rupe
+  const top = TUBE.y + TUBE.h + 8 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
+  const bottom = H - 22 - PLATFORM_DRIP_MAX;
+  const gap = Math.min(84, (bottom - top) / (ROWS - 1));
   const mid = (top + bottom) / 2;
-  const cols = [32, W - 32];
-  for (let i = 0; i < 6; i++) {
-    const r = Math.floor(i / 2);
-    holes[i].x = cols[i % 2];
-    holes[i].y = Math.round(mid + (r - 1) * gap);
+  const colGap = Math.min(wide ? 96 : 58, (W - 16) / COLS);
+  for (let i = 0; i < HOLE_COUNT; i++) {
+    const c = i % COLS;
+    const r = Math.floor(i / COLS);
+    holes[i].x = Math.round(W / 2 + (c - 1) * colGap);
+    holes[i].y = Math.round(mid + (r - (ROWS - 1) / 2) * gap);
   }
+
+  // platforma: od malo iznad gornjeg reda bara do malo ispod donjeg
+  const left = holes[0].x - PUDDLE_W / 2 - 6;
+  const right = holes[COLS - 1].x + PUDDLE_W / 2 + 6;
+  platformX = Math.max(0, Math.round(left));
+  platformY = Math.round(holes[0].y - 26);
+  const pw = Math.min(W, Math.round(right)) - platformX;
+  const ph = Math.round(holes[HOLE_COUNT - 1].y + 16) - platformY;
+  platform = makePlatform(pw, ph);
 }
 
 // ---------------------------------------------------------------------------
@@ -417,7 +438,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
   // igra: koja bara je pogodjena?
   // (ako se zone preklapaju, prednost ima bara u kojoj je zombi napolju)
-  const inHole = (h: Hole) => Math.abs(x - h.x) <= 32 && y >= h.y - ZOMBIE_BASE - 8 && y <= h.y + 16;
+  const inHole = (h: Hole) => Math.abs(x - h.x) <= 28 && y >= h.y - ZOMBIE_BASE - 8 && y <= h.y + 16;
   const target = holes.find((h) => inHole(h) && isHittable(h));
   if (target) {
     whack(target, x, y);
@@ -777,47 +798,42 @@ function drawMenu(): void {
   drawSpeaker(5, 6);
 }
 
-function drawPanel(x: number, y: number, w: number, h: number): void {
-  // okvir kao dugme "PRIJAVA" na sajtu: crna, bela/svetlozelena ivica, ljubicasto dugme
-  g.fillStyle = C.black;
-  g.fillRect(x - 2, y - 2, w + 4, h + 4);
-  g.fillStyle = C.lightGreen;
-  g.fillRect(x - 1, y - 1, w + 2, h + 2);
-  g.fillStyle = C.black;
-  g.fillRect(x, y, w, h);
-  g.fillStyle = C.lightPurple;
-  g.fillRect(x + 1, y + 1, w - 2, h - 2);
-  g.fillStyle = C.purple;
-  g.fillRect(x + 1, y + h - 4, w - 2, 3);
-  // odsjaji u uglovima
-  g.fillStyle = C.white;
-  g.fillRect(x + 3, y + 3, 4, 1);
-  g.fillRect(x + 3, y + 4, 1, 2);
-  g.fillRect(x + w - 7, y + h - 6, 4, 1);
-  g.fillRect(x + w - 4, y + h - 8, 1, 2);
+/** Urezan tekst na kamenu: svetla ivica dole-desno, tamno slovo. */
+function carve(text: string, x: number, y: number, sc = 1): void {
+  drawText(g, text, x + 1, y + 1, sc, { fill: '#8A919C', outline: null }, 'center');
+  drawText(g, text, x, y, sc, { fill: C.darkGray, outline: null }, 'center');
 }
 
 function drawGameOver(): void {
-  // zatamni igru (dither preko pozadine)
-  g.fillStyle = 'rgba(28,22,13,0.6)';
+  // zatamni igru
+  g.fillStyle = 'rgba(28,22,13,0.65)';
   g.fillRect(0, 0, W, H);
   if (overT < 350) return;
 
-  const pw = 116;
-  const ph = 120;
-  const px = Math.round((W - pw) / 2);
-  const py = Math.round((H - ph) / 2) - 8;
-  drawPanel(px, py, pw, ph);
-  drawText(g, 'KRAJ', W / 2, py + 10, 2, { ...SLIME_TITLE, bold: true, seed: 9 }, 'center');
-  drawText(g, 'IGRE!', W / 2, py + 32, 2, { ...SLIME_TITLE, bold: true, seed: 4 }, 'center');
-  drawText(g, 'VREME JE ISTEKLO', W / 2, py + 56, 1, { fill: C.lightGreen }, 'center');
-  drawText(g, `POENI: ${score}`, W / 2, py + 70, 1, WHITE, 'center');
+  const gw = (graveImg.naturalWidth || 56) * GRAVE_SCALE;
+  const gh = (graveImg.naturalHeight || 85) * GRAVE_SCALE;
+  const gx = Math.round((W - gw) / 2);
+  // grob "izraste" iz zemlje za 300 ms
+  const rise = Math.min(1, (overT - 350) / 300);
+  const gy = Math.round((H - gh) / 2 - 6 + (1 - rise) * 30);
+
+  if (graveImg.complete && graveImg.naturalWidth) g.drawImage(graveImg, gx, gy, gw, gh);
+  if (rise < 1) return;
+
+  // natpis na kamenu (u ovalnom delu, iznad postolja)
+  const cx = W / 2;
+  carve('R.I.P.', cx, gy + 22, 2);
+  carve('POENI', cx, gy + 52);
+  carve(String(score), cx, gy + 64, 3);
   if (newBest) {
-    if (blink(500)) drawText(g, 'NOVI REKORD!', W / 2, py + 84, 1, GREEN, 'center');
+    if (blink(500)) carve('NOVI REKORD!', cx, gy + 100);
   } else {
-    drawText(g, `REKORD: ${best}`, W / 2, py + 84, 1, GREEN, 'center');
+    carve(`REKORD ${best}`, cx, gy + 100);
   }
-  if (overT > 900 && blink()) drawText(g, 'TAPNI ZA NOVU IGRU', W / 2, py + 102, 1, WHITE, 'center');
+  carve('HZS 2026', cx, gy + 116);
+
+  drawText(g, 'VREME JE ISTEKLO!', W / 2, gy + gh + 6, 1, GREEN, 'center');
+  if (overT > 900 && blink()) drawText(g, 'TAPNI ZA NOVU IGRU', W / 2, gy + gh + 18, 1, WHITE, 'center');
 }
 
 function render(): void {
@@ -832,7 +848,8 @@ function render(): void {
     drawMenu();
   } else {
     // redosled po y: gornji red pa donji (zombi iz donjeg reda prekriva gornji)
-    for (let i = 0; i < 6; i++) drawHole(i);
+    if (platform) g.drawImage(platform, platformX, platformY);
+    for (let i = 0; i < HOLE_COUNT; i++) drawHole(i);
     drawEffects();
     drawHUD();
     if (screen === 'over') drawGameOver();
