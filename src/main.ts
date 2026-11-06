@@ -219,7 +219,7 @@ function layout(): void {
 // Tezina: raste sa vremenom i poenima (0 = pocetak, 1 = najteze)
 // ---------------------------------------------------------------------------
 function difficulty(): number {
-  // postepeno: do najtezeg dela (zombi napolju 0,52 s) treba 3x duze nego ranije
+  // postepeno: do najtezeg dela (zombi napolju 0,62 s) stize se posle 60 s ili 75 poena
   return Math.min(1, Math.max(elapsed / 60_000, score / 75));
 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -249,9 +249,9 @@ function spawnZombie(): void {
   h.phase = 'warn';
   h.kind = Math.floor(Math.random() * ZOMBIE_KINDS);
   h.t = 0;
-  h.warn = lerp(355, 160, d);
-  h.rise = lerp(475, 240, d);
-  h.up = lerp(1380, 515, d) * (0.85 + Math.random() * 0.3);
+  h.warn = lerp(250, 190, d);
+  h.rise = lerp(330, 290, d);
+  h.up = lerp(965, 620, d) * (0.85 + Math.random() * 0.3);
 }
 
 function startGame(): void {
@@ -260,7 +260,7 @@ function startGame(): void {
   newBest = false;
   timeLeft = START_TIME;
   elapsed = 0;
-  spawnIn = 355;
+  spawnIn = 250;
   lastTickSec = 0;
   particles = [];
   popups = [];
@@ -533,13 +533,13 @@ function update(dt: number): void {
   // novi zombiji: sve cesce i vise njih odjednom
   spawnIn -= dt;
   // prazno polje ne ceka: cim nema nijednog zombija, sledeci krece odmah
-  if (activeCount() === 0) spawnIn = Math.min(spawnIn, 215);
+  if (activeCount() === 0) spawnIn = Math.min(spawnIn, 150);
   if (spawnIn <= 0 && activeCount() < maxActive()) {
     const d = difficulty();
     spawnZombie();
     // cesto izlaze po dvojica odjednom (od pocetka 45%, kasnije 80%)
     if (activeCount() < maxActive() && Math.random() < lerp(0.45, 0.8, d)) spawnZombie();
-    spawnIn = lerp(995, 385, d) * (0.7 + Math.random() * 0.6);
+    spawnIn = lerp(695, 460, d) * (0.7 + Math.random() * 0.6);
   }
 }
 
