@@ -111,10 +111,10 @@ interface Popup {
 const ZOMBIE_DEAD = 2;
 const MUTE_KEY = 'whack-a-zomb.mute';
 
-/** Sat na pocetku: 1 minut. */
-const START_TIME = 60_000;
+/** Sat na pocetku: 10 sekundi. */
+const START_TIME = 10_000;
 /** Najvise vremena koje sat moze da ima (bonusi ne mogu beskonacno da ga pune). */
-const MAX_TIME = 60_000;
+const MAX_TIME = 10_000;
 
 function load(key: string): string | null {
   try {
@@ -219,21 +219,18 @@ function layout(): void {
 // Tezina: raste sa vremenom i poenima (0 = pocetak, 1 = najteze)
 // ---------------------------------------------------------------------------
 function difficulty(): number {
-  return Math.min(1, Math.max(elapsed / 50_000, score / 45));
+  return Math.min(1, Math.max(elapsed / 20_000, score / 25));
 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** Koliko zombija sme da bude napolju u isto vreme: 1 -> 4 (po dvojica vec posle ~6 s). */
+/** Koliko zombija sme da bude napolju u isto vreme: 2 od starta, pa do 4. */
 function maxActive(): number {
-  return Math.min(4, 1 + Math.floor(difficulty() * 3.4 + 0.6));
+  return Math.min(4, 1 + Math.floor(difficulty() * 3.4 + 1.2));
 }
 
-/** Bonus vreme za pogodak: sto dalje odmakne igra, manje vremena po zombiju. */
+/** Bonus vreme za pogodak: 0,1 s. */
 function timeBonus(): number {
-  // uvek manje od tempa kojim zombiji izlaze, pa sat na kraju ipak istekne
-  if (score < 20) return 500;
-  if (score < 50) return 300;
-  return 200;
+  return 100;
 }
 
 function activeCount(): number {
@@ -259,7 +256,7 @@ function startGame(): void {
   newBest = false;
   timeLeft = START_TIME;
   elapsed = 0;
-  spawnIn = 500;
+  spawnIn = 250;
   lastTickSec = 0;
   particles = [];
   popups = [];
@@ -505,7 +502,7 @@ function update(dt: number): void {
   elapsed += dt;
   timeLeft -= dt;
   const sec = Math.ceil(timeLeft / 1000);
-  if (sec <= 10 && sec > 0 && sec !== lastTickSec) {
+  if (sec <= 3 && sec > 0 && sec !== lastTickSec) {
     lastTickSec = sec;
     sfx.tick(sec <= 3);
   }
@@ -641,7 +638,7 @@ function drawHUD(): void {
 function drawTimer(): void {
   const { x, y, w, h } = TUBE;
   const k = Math.max(0, Math.min(1, timeLeft / MAX_TIME));
-  const hurry = timeLeft <= 10_000;
+  const hurry = timeLeft <= 3_000;
   const px = (dx: number, dy: number, ww: number, hh: number, c: string) => {
     g.fillStyle = c;
     g.fillRect(x + dx, y + dy, ww, hh);
@@ -749,7 +746,7 @@ function drawMenu(): void {
   if (up > 0) drawZombieInHole(fake, up, SPR.zombies[Math.floor(clock / 2400) % ZOMBIE_KINDS], Math.round(Math.sin(clock / 150)));
   g.drawImage(SPR.puddle.front, px, cy - PUDDLE_SURFACE);
 
-  drawText(g, 'IMAŠ 1 MINUT.', W / 2, cy + 18, 1, GRAY, 'center');
+  drawText(g, 'IMAŠ 10 SEKUNDI.', W / 2, cy + 18, 1, GRAY, 'center');
   drawText(g, 'POGODAK DAJE VREME!', W / 2, cy + 29, 1, GRAY, 'center');
   if (playImg.complete && playImg.naturalWidth) {
     const b = playButtonRect();
