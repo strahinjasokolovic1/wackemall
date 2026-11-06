@@ -4,7 +4,7 @@ import graveUrl from './assets/spomenik.png';
 import playUrl from './assets/dugme-igraj.png';
 import { C } from './palette';
 import { ctx2d, type Sprite } from './pixel';
-import { drawText, type TextStyle } from './font';
+import { drawText, textSprite, type TextStyle } from './font';
 import {
   makeDrop,
   makeImpact,
@@ -216,7 +216,7 @@ function layout(): void {
   // 3 x 3 rupe
   const top = TUBE.y + TUBE.h + 8 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
   const bottom = H - 22 - PLATFORM_DRIP_MAX;
-  const gap = Math.min(84, (bottom - top) / (ROWS - 1));
+  const gap = Math.min(66, (bottom - top) / (ROWS - 1)); // niza platforma
   const mid = (top + bottom) / 2;
   const colGap = Math.min(wide ? 96 : 58, (W - 16) / COLS);
   for (let i = 0; i < HOLE_COUNT; i++) {
@@ -799,9 +799,35 @@ function drawMenu(): void {
 }
 
 /** Urezan tekst na kamenu: svetla ivica dole-desno, tamno slovo. */
+/** Bela slova na kamenu, sa tamnom senkom dole-desno (urezano). */
 function carve(text: string, x: number, y: number, sc = 1): void {
-  drawText(g, text, x + 1, y + 1, sc, { fill: '#8A919C', outline: null }, 'center');
-  drawText(g, text, x, y, sc, { fill: C.darkGray, outline: null }, 'center');
+  drawText(g, text, x + 1, y + 1, sc, { fill: C.darkGray, outline: null }, 'center');
+  drawText(g, text, x, y, sc, { fill: C.white, outline: null }, 'center');
+}
+
+/** Dugme kao "PRIJAVA" na HZS naslovnoj: svetla ivica, crni okvir, ljubicasto, beli lukovi u uglovima. */
+function drawHzsButton(x: number, y: number, w: number, h: number): void {
+  const px = (dx: number, dy: number, ww: number, hh: number, c: string) => {
+    g.fillStyle = c;
+    g.fillRect(x + dx, y + dy, ww, hh);
+  };
+  px(-2, -2, w + 4, h + 4, C.black);
+  px(-1, -1, w + 2, h + 2, C.lightGreen);
+  px(0, 0, w, h, C.black);
+  px(1, 1, w - 2, h - 2, C.lightPurple);
+  // tamniji donji levi ugao
+  for (let i = 0; i < 5; i++) px(1, h - 2 - i, 5 - i, 1, C.purple);
+  px(1, h - 2, w - 2, 1, C.purple);
+  // beli lukovi: gore levo i dole desno
+  // cetvrtina prstena (poluprecnik 7, debljina 2), kao odsjaj na HZS dugmetu
+  for (let ay = 0; ay < 9; ay++)
+    for (let ax = 0; ax < 9; ax++) {
+      const d = Math.hypot(ax - 9.5, ay - 9.5);
+      if (d >= 5.5 && d <= 7.5 && ax + ay < 13) {
+        px(2 + ax, 2 + ay, 1, 1, C.white);
+        px(w - 3 - ax, h - 3 - ay, 1, 1, C.white);
+      }
+    }
 }
 
 function drawGameOver(): void {
@@ -823,14 +849,21 @@ function drawGameOver(): void {
   // natpis na kamenu (u ovalnom delu, iznad postolja)
   const cx = W / 2;
   carve('R.I.P.', cx, gy + 22, 2);
-  carve('POENI', cx, gy + 52);
-  carve(String(score), cx, gy + 64, 3);
+  carve('POENI', cx, gy + 50);
+  // broj poena u dugmetu kao na HZS sajtu
+  const num = textSprite(String(score), 3, SLIME_TITLE);
+  const bw = Math.max(50, num.width + 24);
+  const bh = 42;
+  const bx = Math.round(cx - bw / 2);
+  const by = gy + 61;
+  drawHzsButton(bx, by, bw, bh);
+  drawText(g, String(score), cx, by + 8, 3, SLIME_TITLE, 'center');
   if (newBest) {
-    if (blink(500)) carve('NOVI REKORD!', cx, gy + 100);
+    if (blink(500)) carve('NOVI REKORD!', cx, gy + 112);
   } else {
-    carve(`REKORD ${best}`, cx, gy + 100);
+    carve(`REKORD ${best}`, cx, gy + 112);
   }
-  carve('HZS 2026', cx, gy + 116);
+  carve('HZS 2026', cx, gy + 127);
 
   drawText(g, 'VREME JE ISTEKLO!', W / 2, gy + gh + 6, 1, GREEN, 'center');
   if (overT > 900 && blink()) drawText(g, 'TAPNI ZA NOVU IGRU', W / 2, gy + gh + 18, 1, WHITE, 'center');
