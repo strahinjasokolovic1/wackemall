@@ -248,8 +248,8 @@ function spawnZombie(): void {
   h.phase = 'warn';
   h.kind = Math.floor(Math.random() * ZOMBIE_KINDS);
   h.t = 0;
-  h.warn = lerp(255, 115, d);
-  h.rise = lerp(340, 170, d);
+  h.warn = lerp(355, 160, d);
+  h.rise = lerp(475, 240, d);
   h.up = lerp(1150, 430, d) * (0.85 + Math.random() * 0.3);
 }
 
@@ -259,7 +259,7 @@ function startGame(): void {
   newBest = false;
   timeLeft = START_TIME;
   elapsed = 0;
-  spawnIn = 255;
+  spawnIn = 355;
   lastTickSec = 0;
   particles = [];
   popups = [];
@@ -532,13 +532,13 @@ function update(dt: number): void {
   // novi zombiji: sve cesce i vise njih odjednom
   spawnIn -= dt;
   // prazno polje ne ceka: cim nema nijednog zombija, sledeci krece odmah
-  if (activeCount() === 0) spawnIn = Math.min(spawnIn, 155);
+  if (activeCount() === 0) spawnIn = Math.min(spawnIn, 215);
   if (spawnIn <= 0 && activeCount() < maxActive()) {
     const d = difficulty();
     spawnZombie();
     // cesto izlaze po dvojica odjednom (od pocetka 45%, kasnije 80%)
     if (activeCount() < maxActive() && Math.random() < lerp(0.45, 0.8, d)) spawnZombie();
-    spawnIn = lerp(710, 275, d) * (0.7 + Math.random() * 0.6);
+    spawnIn = lerp(995, 385, d) * (0.7 + Math.random() * 0.6);
   }
 }
 
