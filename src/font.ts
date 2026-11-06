@@ -117,7 +117,7 @@ const cache = new Map<string, Sprite>();
 
 /** Pravi sprajt teksta. Velicina piksela = scale. Rezultat se kesira. */
 export function textSprite(text: string, scale = 1, style: TextStyle = {}): Sprite {
-  const key = JSON.stringify([text, scale, style]);
+  const key = `${text}|${scale}|${style.fill}|${style.shade}|${style.shine}|${style.outline}|${style.bold}|${style.lowerShade}|${style.drips}|${style.seed}`;
   const hit = cache.get(key);
   if (hit) return hit;
 

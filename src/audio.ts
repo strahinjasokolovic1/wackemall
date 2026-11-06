@@ -33,13 +33,26 @@ function tone(type: OscillatorType, f0: number, f1: number, dur: number, vol = 0
   o.stop(t + dur + 0.02);
 }
 
+// Sum se pravi jednom i koristi za svaki udarac (ranije se pravio novi bafer na svaki klik).
+let noiseBuf: AudioBuffer | null = null;
+let noiseDur = 0;
+function getNoise(dur: number): AudioBuffer | null {
+  if (!ac) return null;
+  if (!noiseBuf || noiseDur !== dur) {
+    const len = Math.floor(ac.sampleRate * dur);
+    noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    noiseDur = dur;
+  }
+  return noiseBuf;
+}
+
 function noiseBurst(dur: number, freq: number, vol = 0.25): void {
   if (!ac || muted) return;
   const t = ac.currentTime;
-  const len = Math.floor(ac.sampleRate * dur);
-  const buf = ac.createBuffer(1, len, ac.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const buf = getNoise(dur);
+  if (!buf) return;
   const src = ac.createBufferSource();
   src.buffer = buf;
   const f = ac.createBiquadFilter();
@@ -52,9 +65,16 @@ function noiseBurst(dur: number, freq: number, vol = 0.25): void {
   src.start(t);
 }
 
+let lastSplat = -1;
+let lastMiss = -1;
+
 export const sfx = {
   /** Mljac! (udarac + rasprskavanje sluzi) */
   splat(combo: number): void {
+    // kad se udara jako brzo, ne pravi gomilu zvukova u istom trenutku
+    if (!ac || muted) return;
+    if (ac.currentTime - lastSplat < 0.06) return;
+    lastSplat = ac.currentTime;
     noiseBurst(0.22, 2400, 0.3);
     tone('square', 180, 60, 0.12, 0.1);
     tone('square', 520 + Math.min(combo, 20) * 30, 900 + Math.min(combo, 20) * 40, 0.07, 0.05, 0.03);
@@ -65,6 +85,8 @@ export const sfx = {
   },
   /** Promasaj (tap na praznu baru) */
   miss(): void {
+    if (!ac || muted || ac.currentTime - lastMiss < 0.06) return;
+    lastMiss = ac.currentTime;
     tone('square', 110, 90, 0.05, 0.04);
   },
   gameOver(): void {
