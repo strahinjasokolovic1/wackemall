@@ -13,7 +13,9 @@ export function makeCanvas(w: number, h: number): HTMLCanvasElement {
 }
 
 export function ctx2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
-  const g = c.getContext('2d');
+  // Platna su mala (pixel art), pa je crtanje na procesoru brze od GPU-a:
+  // bez ovoga browser svaki drawImage malog sprajta salje na grafiku i nazad (koci na telefonu).
+  const g = c.getContext('2d', { willReadFrequently: true });
   if (!g) throw new Error('2d context nije dostupan');
   g.imageSmoothingEnabled = false;
   return g;

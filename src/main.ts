@@ -164,6 +164,7 @@ let shake = 0;
 let flash = 0;
 let overT = 0; // ms od kraja igre
 let clock = 0; // ukupno vreme (animacije menija, treptanje)
+let lastVibrate = -1000;
 
 // HUD: epruveta sa sluzi = sat
 const TUBE = { x: 6, y: 42, w: 92, h: 10 };
@@ -322,7 +323,10 @@ function whack(h: Hole, px: number, py: number): void {
   h.hitY = py;
   h.stain = 1400;
   sfx.splat(score);
-  if (navigator.vibrate) navigator.vibrate(25);
+  if (navigator.vibrate && clock - lastVibrate > 120) {
+    lastVibrate = clock;
+    navigator.vibrate(25);
+  }
 
   // svaki pogodak vraca malo vremena na sat
   const bonus = timeBonus();
@@ -332,13 +336,14 @@ function whack(h: Hole, px: number, py: number): void {
     x: TUBE.x + TUBE.w - 10,
     y: TUBE.y + TUBE.h + 3,
     t: 0,
-    text: `+${bonus / 1000}S`,
+    text: `+${bonus / 1000}`, // bez slova S: u pikselastom fontu "+0.1S" izgleda kao "+0.15"
     small: true,
   });
 
   // splash: kapljice lete na sve strane i padaju nazad na zemlju
   const cy = h.y - ZOMBIE_BASE * up * 0.55;
-  const n = 26;
+  // manje kapljica, i ogranicen ukupan broj (brzo klikanje ih je gomilalo stotine)
+  const n = Math.min(16, Math.max(0, 140 - particles.length));
   for (let i = 0; i < n; i++) {
     const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.25;
     const sp = 0.06 + Math.random() * 0.13;
@@ -459,7 +464,7 @@ function updateHole(h: Hole, dt: number): void {
             x: TUBE.x + TUBE.w - 10,
             y: TUBE.y + TUBE.h + 3,
             t: 0,
-            text: `-${ESCAPE_PENALTY / 1000}S`,
+            text: `-${ESCAPE_PENALTY / 1000}`,
             small: true,
             color: '#D46BD8', // svetlija ljubicasta, da se vidi na tamnoj pozadini
           });
