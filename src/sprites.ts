@@ -94,7 +94,7 @@ export function makeZombie(kind: number): Sprite {
 // Bara (rupa): "slajm bez glave".
 // ---------------------------------------------------------------------------
 
-export const PUDDLE_W = 58;
+export const PUDDLE_W = 50;
 export const PUDDLE_H = 20;
 /** Red bare u kome je "povrsina": ispod njega pocinje prednja ivica. */
 export const PUDDLE_SURFACE = 9;
@@ -104,11 +104,11 @@ function puddleShape(x: number, y: number, grow = 0): boolean {
   const cy = 10;
   const a = Math.atan2(y + 0.5 - cy, (x + 0.5 - cx) / 4.5);
   const lump = 1 + Math.sin(a * 5 + 1) * 0.06 + Math.sin(a * 9) * 0.04;
-  const rx = (25 + grow) * lump;
+  const rx = (21 + grow) * lump;
   const ry = (5.5 + grow * 0.2) * lump;
   if (ell(x, y, cx, cy, rx, ry) <= 1) return true;
   // mali brezuljak u sredini (bez glave)
-  if (ell(x, y, cx, cy - 1, 13, 7) <= 1 && y < cy) return true;
+  if (ell(x, y, cx, cy - 1, 11, 7) <= 1 && y < cy) return true;
   return false;
 }
 
@@ -134,7 +134,7 @@ export function makePuddle(): { full: Sprite; front: Sprite } {
     }
   // par mehurica / odsjaja
   for (const [x, y] of [
-    [10, 10], [11, 10], [46, 11], [22, 5], [23, 5], [22, 6],
+    [8, 10], [9, 10], [40, 11], [19, 5], [20, 5], [19, 6],
   ]) if (grid[y]?.[x]) grid[y][x] = C.lightGreen;
   grid = outline(grid, C.black);
 
@@ -150,7 +150,7 @@ export function makePuddle(): { full: Sprite; front: Sprite } {
 // ---------------------------------------------------------------------------
 
 export function makeSplat(): Sprite {
-  const W = 72;
+  const W = 60;
   const H = 26;
   const cx = W / 2;
   const cy = 13;
@@ -159,7 +159,7 @@ export function makeSplat(): Sprite {
     for (let x = 0; x < W; x++) {
       const a = Math.atan2((y + 0.5 - cy) * 3, x + 0.5 - cx);
       const r = 1 + Math.sin(a * 7) * 0.18 + Math.sin(a * 13 + 2) * 0.1;
-      const d = ell(x, y, cx, cy, 33 * r, 9 * r);
+      const d = ell(x, y, cx, cy, 27 * r, 8 * r);
       let on = d <= 1;
       // kapi oko fleke
       if (!on && d < 1.7 && hash(x >> 1, y >> 1, 7) > 0.86) on = true;
@@ -201,4 +201,95 @@ export function makeDrop(size: 1 | 2 | 3, light = false): Sprite {
       grid[y][x] = light ? C.lightGreen : x === 1 && y === 1 && size > 1 ? C.lightGreen : C.green;
   grid = outline(grid, C.black);
   return gridToSprite(grid);
+}
+
+// ---------------------------------------------------------------------------
+// Sluzava platforma ispod rupa (da bare ne stoje na goloj pozadini).
+// Crta se direktno u ImageData (velika je, pa bez fillRect po pikselu).
+// ---------------------------------------------------------------------------
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Ploca w x h (bez kapljica); kapljice vise jos do DRIP_MAX piksela ispod. */
+export const PLATFORM_DRIP_MAX = 12;
+
+export function makePlatform(w: number, h: number): Sprite {
+  const H = h + PLATFORM_DRIP_MAX + 2;
+  const W = w;
+  const R = 9; // zaobljeni uglovi
+  // talasasta gornja ivica i kapljice na donjoj
+  const topAt = (x: number) => 2 + Math.round(Math.sin(x * 0.21) * 1.2 + Math.sin(x * 0.09 + 1) * 1);
+  const drip = (x: number) => {
+    const col = Math.floor(x / 3);
+    const r = hash(col, 7, 31);
+    if (r < 0.55) return 0;
+    const len = Math.round(2 + (r - 0.55) / 0.45 * (PLATFORM_DRIP_MAX - 2));
+    // zaobljen vrh kapljice: ivice kolone su krace
+    return x % 3 === 1 ? len : Math.max(0, len - 2);
+  };
+  const inside = (x: number, y: number): boolean => {
+    if (x < 1 || x >= W - 1 || y < 0) return false;
+    if (y < topAt(x)) return false;
+    // uglovi
+    const cx = x < R ? R : x > W - 1 - R ? W - 1 - R : x;
+    const bottom = h - 1;
+    if (y > bottom - R && cx !== x) {
+      const dx = x - cx;
+      const dy = y - (bottom - R);
+      if (dx * dx + dy * dy > R * R) return false;
+    }
+    if (y < R + 2 && cx !== x) {
+      const dx = x - cx;
+      const dy = y - (R + 2);
+      if (dx * dx + dy * dy > R * R) return false;
+    }
+    if (y <= bottom) return true;
+    return x > R && x < W - 1 - R && y <= bottom + drip(x);
+  };
+
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  const img = g.createImageData(W, H);
+  const put = (x: number, y: number, hex: string) => {
+    const [rr, gg, bb] = hexRgb(hex);
+    const i = (y * W + x) * 4;
+    img.data[i] = rr;
+    img.data[i + 1] = gg;
+    img.data[i + 2] = bb;
+    img.data[i + 3] = 255;
+  };
+  // Platforma je tamnija i mirnija od bara, da se bare (svetlozelene) jasno vide na njoj.
+  const BASE = '#1E6E46';
+  const DEEP = '#175536';
+  const LIGHT = '#2A8A57';
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (inside(x, y)) {
+        const n = noise(x, y * 1.4, 12, 41);
+        let col = BASE;
+        if (n < 0.33) col = DEEP;
+        else if (n > 0.7) col = LIGHT;
+        if (hash(x, y, 5) > 0.994) col = C.slime; // poneki mehuric
+        // osvetljena gornja ivica, senka dole
+        if (!inside(x, y - 1)) col = C.lightGreen;
+        else if (!inside(x, y - 2)) col = C.green;
+        else if (!inside(x, y - 3)) col = C.darkGreen;
+        if (!inside(x, y + 1)) col = DEEP;
+        if (!inside(x - 1, y)) col = C.darkGreen;
+        if (!inside(x + 1, y)) col = DEEP;
+        if (y > h - 1 && inside(x, y + 1)) col = x % 3 === 1 ? C.darkGreen : BASE; // kapljica
+        put(x, y, col);
+      } else if (
+        inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)
+      ) {
+        put(x, y, C.black);
+      }
+    }
+  g.putImageData(img, 0, 0);
+  return c;
 }

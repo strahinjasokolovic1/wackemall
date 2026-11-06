@@ -6,7 +6,7 @@
 
 Klasičan whack-a-mole, samo sa sluzavim zombijima:
 
-- Na ekranu je 6 bara zelene sluzi (slajmovi bez glave), iz kojih izlaze zombiji.
+- Na ekranu je 9 bara zelene sluzi (3 x 3, slajmovi bez glave) na sluzavoj platformi, iz kojih izlaze zombiji.
 - **Sat otkucava 30 sekundi** (epruveta sa sluzi gore se prazni).
 - Tapni zombija dok je napolju: rasprsne se (splash) i dobijaš **+1 poen** i malo **vremena na satu**
   (+0,2 s po pogotku; sat ne može preko 30 sekundi).
@@ -17,8 +17,9 @@ Klasičan whack-a-mole, samo sa sluzavim zombijima:
 
 ## Dizajn
 
-- Sve je pixel art: igra se crta na malom platnu (128 px širine na telefonu, do 320 px na računaru, gde je raspored 3 x 2 bare) koje se uvećava bez zamućenja.
+- Sve je pixel art: igra se crta na malom platnu (176 px širine na telefonu, do 440 px na računaru) koje se uvećava bez zamućenja.
 - Paleta, pozadina (pločica `pozadina-sara.png`) i zeleni "sluzavi" naslovi su preuzeti sa HZS 2026 sajta.
+- Kad vreme istekne, poeni se ispisuju na grobu iz sekcije Pravilnik sa HZS 2026 sajta (`src/assets/spomenik.png`).
 - Zombi, bare, splash i font (sa č, ć, š, ž, đ) se generišu u kodu (`src/sprites.ts`, `src/font.ts`).
 - Zvukovi su 8-bit, generisani preko WebAudio (`src/audio.ts`), bez audio fajlova.
 
