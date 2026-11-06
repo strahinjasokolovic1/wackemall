@@ -41,6 +41,27 @@ export const ZOMBIE_H = (ART_H + GOO_ROWS) * ZOMBIE_SCALE;
 /** Red u sprajtu zombija koji stoji u ravni sa sredinom bare. */
 export const ZOMBIE_BASE = ZOMBIE_H - 4;
 
+/**
+ * Tanja spoljna ivica: posle uvecanja 2x crna ivica je debela 2 piksela. Spoljni red crnih piksela
+ * (dodiruju providno, a ne dodiruju boju) se brise, pa ostaje ivica od 1 piksela.
+ * Crne linije unutar lika (oci, usta) dodiruju boju sa obe strane i ostaju iste.
+ */
+function thinOutline(grid: Grid): Grid {
+  const h = grid.length;
+  const w = grid[0].length;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? null : grid[y][x]);
+  const out = grid.map((r) => r.slice());
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (grid[y][x] !== C.black) continue;
+      const n = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)];
+      const touchesEmpty = n.some((c) => c === null);
+      const touchesColor = n.some((c) => c !== null && c !== C.black);
+      if (touchesEmpty && !touchesColor) out[y][x] = null;
+    }
+  return out;
+}
+
 export function makeZombie(kind: number): Sprite {
   const art = ZOMBIE_ART[kind % ZOMBIE_ART.length];
   const gw = ART_W + GOO_PAD * 2;
@@ -87,7 +108,7 @@ export function makeZombie(kind: number): Sprite {
   const out = emptyGrid(gw * ZOMBIE_SCALE, gh * ZOMBIE_SCALE);
   for (let y = 0; y < out.length; y++)
     for (let x = 0; x < out[0].length; x++) out[y][x] = grid[Math.floor(y / ZOMBIE_SCALE)][Math.floor(x / ZOMBIE_SCALE)];
-  return gridToSprite(out);
+  return gridToSprite(thinOutline(out));
 }
 
 // ---------------------------------------------------------------------------
