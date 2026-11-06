@@ -111,10 +111,10 @@ interface Popup {
 const ZOMBIE_DEAD = 2;
 const MUTE_KEY = 'whack-a-zomb.mute';
 
-/** Sat na pocetku: 10 sekundi. */
-const START_TIME = 10_000;
+/** Sat na pocetku: 30 sekundi. */
+const START_TIME = 30_000;
 /** Najvise vremena koje sat moze da ima (bonusi ne mogu beskonacno da ga pune). */
-const MAX_TIME = 10_000;
+const MAX_TIME = 30_000;
 
 function load(key: string): string | null {
   try {
@@ -248,8 +248,8 @@ function spawnZombie(): void {
   h.phase = 'warn';
   h.kind = Math.floor(Math.random() * ZOMBIE_KINDS);
   h.t = 0;
-  h.warn = lerp(195, 90, d);
-  h.rise = lerp(260, 130, d);
+  h.warn = lerp(255, 115, d);
+  h.rise = lerp(340, 170, d);
   h.up = lerp(1150, 430, d) * (0.85 + Math.random() * 0.3);
 }
 
@@ -259,7 +259,7 @@ function startGame(): void {
   newBest = false;
   timeLeft = START_TIME;
   elapsed = 0;
-  spawnIn = 195;
+  spawnIn = 255;
   lastTickSec = 0;
   particles = [];
   popups = [];
@@ -532,13 +532,13 @@ function update(dt: number): void {
   // novi zombiji: sve cesce i vise njih odjednom
   spawnIn -= dt;
   // prazno polje ne ceka: cim nema nijednog zombija, sledeci krece odmah
-  if (activeCount() === 0) spawnIn = Math.min(spawnIn, 120);
+  if (activeCount() === 0) spawnIn = Math.min(spawnIn, 155);
   if (spawnIn <= 0 && activeCount() < maxActive()) {
     const d = difficulty();
     spawnZombie();
     // cesto izlaze po dvojica odjednom (od pocetka 45%, kasnije 80%)
     if (activeCount() < maxActive() && Math.random() < lerp(0.45, 0.8, d)) spawnZombie();
-    spawnIn = lerp(545, 210, d) * (0.7 + Math.random() * 0.6);
+    spawnIn = lerp(710, 275, d) * (0.7 + Math.random() * 0.6);
   }
 }
 
@@ -764,7 +764,7 @@ function drawMenu(): void {
   if (up > 0) drawZombieInHole(fake, up, SPR.zombies[Math.floor(clock / 2400) % ZOMBIE_KINDS], Math.round(Math.sin(clock / 150)));
   g.drawImage(SPR.puddle.front, px, cy - PUDDLE_SURFACE);
 
-  drawText(g, 'IMAŠ 10 SEKUNDI.', W / 2, cy + 18, 1, GRAY, 'center');
+  drawText(g, 'IMAŠ 30 SEKUNDI.', W / 2, cy + 18, 1, GRAY, 'center');
   drawText(g, 'POGODAK DAJE VREME!', W / 2, cy + 29, 1, GRAY, 'center');
   if (playImg.complete && playImg.naturalWidth) {
     const b = playButtonRect();
