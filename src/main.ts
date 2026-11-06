@@ -798,6 +798,46 @@ function drawMenu(): void {
   drawSpeaker(5, 6);
 }
 
+/** Mehurici koji nastaju i pucaju po platformi (par fillRect-ova po frejmu). */
+function drawPlatformBubbles(): void {
+  if (!platform) return;
+  const pw = platform.width;
+  const ph = platform.height - PLATFORM_DRIP_MAX - 8;
+  for (let i = 0; i < 7; i++) {
+    const period = 1700 + i * 290;
+    const t = (clock + i * 613) % period;
+    const life = 900;
+    if (t > life) continue;
+    const cycle = Math.floor((clock + i * 613) / period);
+    // novo mesto za svaki ciklus (deterministicki)
+    const rx = Math.abs(Math.sin(cycle * 12.9898 + i * 78.233)) % 1;
+    const ry = Math.abs(Math.sin(cycle * 39.346 + i * 11.135)) % 1;
+    const bx = platformX + 6 + Math.floor(rx * (pw - 12));
+    const by = platformY + 8 + Math.floor(ry * (ph - 8));
+    const k = t / life;
+    const r = k < 0.35 ? 1 : k < 0.75 ? 2 : 3;
+    if (k > 0.9) {
+      // pucanje: par kapljica oko mesta
+      g.fillStyle = C.lightGreen;
+      g.fillRect(bx - 3, by - 2, 1, 1);
+      g.fillRect(bx + 3, by - 2, 1, 1);
+      g.fillRect(bx, by - 4, 1, 1);
+      continue;
+    }
+    g.fillStyle = C.black;
+    g.fillRect(bx - r, by - r, r * 2 + 1, r * 2 + 1);
+    g.fillStyle = C.lightGreen;
+    g.fillRect(bx - r + 1, by - r, r * 2 - 1, r * 2 + 1);
+    g.fillRect(bx - r, by - r + 1, r * 2 + 1, r * 2 - 1);
+    g.fillStyle = r > 1 ? C.green : C.lightGreen;
+    g.fillRect(bx - r + 1, by - r + 1, r * 2 - 1, r * 2 - 1);
+    if (r > 1) {
+      g.fillStyle = C.white;
+      g.fillRect(bx - r + 1, by - r + 1, 1, 1);
+    }
+  }
+}
+
 /** Urezan tekst na kamenu: svetla ivica dole-desno, tamno slovo. */
 /** Bela slova na kamenu, sa tamnom senkom dole-desno (urezano). */
 function carve(text: string, x: number, y: number, sc = 1): void {
@@ -851,13 +891,15 @@ function drawGameOver(): void {
   carve('R.I.P.', cx, gy + 22, 2);
   carve('POENI', cx, gy + 50);
   // broj poena u dugmetu kao na HZS sajtu
-  const num = textSprite(String(score), 3, SLIME_TITLE);
+  // samo broj, bez kapljica
+  const NUM: TextStyle = { fill: C.green, shine: C.lightGreen, shade: C.darkGreen, lowerShade: true };
+  const num = textSprite(String(score), 3, NUM);
   const bw = Math.max(50, num.width + 24);
   const bh = 42;
   const bx = Math.round(cx - bw / 2);
   const by = gy + 61;
   drawHzsButton(bx, by, bw, bh);
-  drawText(g, String(score), cx, by + 8, 3, SLIME_TITLE, 'center');
+  drawText(g, String(score), cx, by + Math.round((bh - 7 * 3) / 2), 3, NUM, 'center');
   if (newBest) {
     if (blink(500)) carve('NOVI REKORD!', cx, gy + 112);
   } else {
@@ -881,7 +923,10 @@ function render(): void {
     drawMenu();
   } else {
     // redosled po y: gornji red pa donji (zombi iz donjeg reda prekriva gornji)
-    if (platform) g.drawImage(platform, platformX, platformY);
+    if (platform) {
+      g.drawImage(platform, platformX, platformY);
+      drawPlatformBubbles();
+    }
     for (let i = 0; i < HOLE_COUNT; i++) drawHole(i);
     drawEffects();
     drawHUD();

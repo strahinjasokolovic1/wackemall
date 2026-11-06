@@ -41,6 +41,27 @@ export const ZOMBIE_H = (ART_H + GOO_ROWS) * ZOMBIE_SCALE;
 /** Red u sprajtu zombija koji stoji u ravni sa sredinom bare. */
 export const ZOMBIE_BASE = ZOMBIE_H - 4;
 
+/**
+ * Tanja spoljna ivica: posle uvecanja 2x crna ivica je debela 2 piksela. Spoljni red crnih piksela
+ * (dodiruju providno, a ne dodiruju boju) se brise, pa ostaje ivica od 1 piksela.
+ * Crne linije unutar lika (oci, usta) dodiruju boju sa obe strane i ostaju iste.
+ */
+function thinOutline(grid: Grid): Grid {
+  const h = grid.length;
+  const w = grid[0].length;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? null : grid[y][x]);
+  const out = grid.map((r) => r.slice());
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (grid[y][x] !== C.black) continue;
+      const n = [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)];
+      const touchesEmpty = n.some((c) => c === null);
+      const touchesColor = n.some((c) => c !== null && c !== C.black);
+      if (touchesEmpty && !touchesColor) out[y][x] = null;
+    }
+  return out;
+}
+
 export function makeZombie(kind: number): Sprite {
   const art = ZOMBIE_ART[kind % ZOMBIE_ART.length];
   const gw = ART_W + GOO_PAD * 2;
@@ -87,7 +108,7 @@ export function makeZombie(kind: number): Sprite {
   const out = emptyGrid(gw * ZOMBIE_SCALE, gh * ZOMBIE_SCALE);
   for (let y = 0; y < out.length; y++)
     for (let x = 0; x < out[0].length; x++) out[y][x] = grid[Math.floor(y / ZOMBIE_SCALE)][Math.floor(x / ZOMBIE_SCALE)];
-  return gridToSprite(out);
+  return gridToSprite(thinOutline(out));
 }
 
 // ---------------------------------------------------------------------------
@@ -263,32 +284,54 @@ export function makePlatform(w: number, h: number): Sprite {
     img.data[i + 2] = bb;
     img.data[i + 3] = 255;
   };
-  // Platforma je tamnija i mirnija od bara, da se bare (svetlozelene) jasno vide na njoj.
-  const BASE = '#1E6E46';
-  const DEEP = '#175536';
-  const LIGHT = '#2A8A57';
+  // Ista zelena sluz kao bare (zombiji izlaze iz nje), samo malo tamnija da se bare vide,
+  // i puna mehurica.
+  const BASE = C.darkGreen;
+  const DEEP = '#16A052';
+  const MID = '#4BD267'; // izmedju tamnozelene i zelene
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       if (inside(x, y)) {
-        const n = noise(x, y * 1.4, 12, 41);
-        let col = BASE;
-        if (n < 0.33) col = DEEP;
-        else if (n > 0.7) col = LIGHT;
-        if (hash(x, y, 5) > 0.994) col = C.slime; // poneki mehuric
+        const n = noise(x, y * 1.4, 11, 41) * 0.8 + noise(x, y, 4, 47) * 0.2;
+        let col: string = BASE;
+        if (n < 0.34) col = DEEP;
+        else if (n > 0.66) col = MID;
+        if (n > 0.8) col = C.green;
         // osvetljena gornja ivica, senka dole
         if (!inside(x, y - 1)) col = C.lightGreen;
         else if (!inside(x, y - 2)) col = C.green;
-        else if (!inside(x, y - 3)) col = C.darkGreen;
         if (!inside(x, y + 1)) col = DEEP;
-        if (!inside(x - 1, y)) col = C.darkGreen;
+        if (!inside(x - 1, y)) col = MID;
         if (!inside(x + 1, y)) col = DEEP;
-        if (y > h - 1 && inside(x, y + 1)) col = x % 3 === 1 ? C.darkGreen : BASE; // kapljica
+        if (y > h - 1 && inside(x, y + 1)) col = x % 3 === 1 ? C.green : BASE; // kapljica
         put(x, y, col);
       } else if (
         inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1)
       ) {
         put(x, y, C.black);
       }
+    }
+
+  // mehurici: prsten svetao gore-levo, taman dole-desno, beli odsjaj
+  const CELL = 8;
+  for (let cy = 0; cy * CELL < h; cy++)
+    for (let cx = 0; cx * CELL < W; cx++) {
+      const r0 = hash(cx, cy, 61);
+      if (r0 < 0.58) continue;
+      const rad = r0 > 0.9 ? 3 : r0 > 0.7 ? 2 : 1;
+      const bx = cx * CELL + 2 + Math.floor(hash(cx, cy, 62) * (CELL - 4));
+      const by = cy * CELL + 2 + Math.floor(hash(cx, cy, 63) * (CELL - 4));
+      for (let dy = -rad - 1; dy <= rad + 1; dy++)
+        for (let dx = -rad - 1; dx <= rad + 1; dx++) {
+          const x = bx + dx;
+          const y = by + dy;
+          if (!inside(x, y) || !inside(x, y - 3) || y > h - 4) continue;
+          const d = Math.hypot(dx, dy);
+          if (d > rad + 0.5) continue;
+          if (d > rad - 0.5) put(x, y, dx + dy <= 0 ? C.lightGreen : DEEP);
+          else put(x, y, MID);
+        }
+      if (rad > 1 && inside(bx - 1, by - 1)) put(bx - 1, by - 1, C.white);
     }
   g.putImageData(img, 0, 0);
   return c;
