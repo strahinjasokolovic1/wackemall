@@ -237,12 +237,20 @@ function hexRgb(hex: string): [number, number, number] {
 /** Ploca w x h (bez kapljica); kapljice vise jos do DRIP_MAX piksela ispod. */
 export const PLATFORM_DRIP_MAX = 12;
 
-export function makePlatform(w: number, h: number): Sprite {
+/** Broj kadrova animacije platforme (tecnost koja se lagano preliva, u petlji). */
+export const PLATFORM_FRAMES = 8;
+
+/** Jedan kadar platforme; frame = 0..PLATFORM_FRAMES-1 (poslednji se nastavlja na prvi). */
+export function makePlatform(w: number, h: number, frame = 0): Sprite {
+  // faza ide u krug, pa je animacija bez "skoka" na kraju petlje
+  const ph = (frame / PLATFORM_FRAMES) * Math.PI * 2;
+  const ox = Math.cos(ph) * 4;
+  const oy = Math.sin(ph) * 4;
   const H = h + PLATFORM_DRIP_MAX + 2;
   const W = w;
   const R = 9; // zaobljeni uglovi
   // talasasta gornja ivica i kapljice na donjoj
-  const topAt = (x: number) => 2 + Math.round(Math.sin(x * 0.21) * 1.2 + Math.sin(x * 0.09 + 1) * 1);
+  const topAt = (x: number) => 2 + Math.round(Math.sin(x * 0.21 + ph) * 1.2 + Math.sin(x * 0.09 + 1 - ph) * 1);
   const drip = (x: number) => {
     const col = Math.floor(x / 3);
     const r = hash(col, 7, 31);
@@ -292,7 +300,8 @@ export function makePlatform(w: number, h: number): Sprite {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       if (inside(x, y)) {
-        const n = noise(x, y * 1.4, 11, 41) * 0.8 + noise(x, y, 4, 47) * 0.2;
+        // sum se pomera u krug sa fazom: mrlje se prelivaju kao tecnost
+        const n = noise(x + ox, y * 1.4 + oy, 11, 41) * 0.8 + noise(x - ox, y - oy, 4, 47) * 0.2;
         let col: string = BASE;
         if (n < 0.34) col = DEEP;
         else if (n > 0.66) col = MID;
@@ -312,27 +321,6 @@ export function makePlatform(w: number, h: number): Sprite {
       }
     }
 
-  // mehurici: prsten svetao gore-levo, taman dole-desno, beli odsjaj
-  const CELL = 8;
-  for (let cy = 0; cy * CELL < h; cy++)
-    for (let cx = 0; cx * CELL < W; cx++) {
-      const r0 = hash(cx, cy, 61);
-      if (r0 < 0.58) continue;
-      const rad = r0 > 0.9 ? 3 : r0 > 0.7 ? 2 : 1;
-      const bx = cx * CELL + 2 + Math.floor(hash(cx, cy, 62) * (CELL - 4));
-      const by = cy * CELL + 2 + Math.floor(hash(cx, cy, 63) * (CELL - 4));
-      for (let dy = -rad - 1; dy <= rad + 1; dy++)
-        for (let dx = -rad - 1; dx <= rad + 1; dx++) {
-          const x = bx + dx;
-          const y = by + dy;
-          if (!inside(x, y) || !inside(x, y - 3) || y > h - 4) continue;
-          const d = Math.hypot(dx, dy);
-          if (d > rad + 0.5) continue;
-          if (d > rad - 0.5) put(x, y, dx + dy <= 0 ? C.lightGreen : DEEP);
-          else put(x, y, MID);
-        }
-      if (rad > 1 && inside(bx - 1, by - 1)) put(bx - 1, by - 1, C.white);
-    }
   g.putImageData(img, 0, 0);
   return c;
 }
