@@ -219,7 +219,8 @@ function layout(): void {
 // Tezina: raste sa vremenom i poenima (0 = pocetak, 1 = najteze)
 // ---------------------------------------------------------------------------
 function difficulty(): number {
-  return Math.min(1, Math.max(elapsed / 20_000, score / 25));
+  // postepeno: do najtezeg dela (zombi napolju 0,52 s) treba 3x duze nego ranije
+  return Math.min(1, Math.max(elapsed / 60_000, score / 75));
 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
@@ -228,9 +229,9 @@ function maxActive(): number {
   return Math.min(4, 1 + Math.floor(difficulty() * 3.4 + 1.2));
 }
 
-/** Bonus vreme za pogodak: +0,1 s. */
+/** Bonus vreme za pogodak: +0,2 s. */
 function timeBonus(): number {
-  return 100;
+  return 200;
 }
 
 /** Kazna za zombija koji izadje i vrati se u baru neudaren: -0,5 s. */
