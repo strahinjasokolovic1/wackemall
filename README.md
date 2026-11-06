@@ -1,4 +1,4 @@
-# whack-a-zomb
+<p align="center"><img src="src/assets/naslov.png" alt="whack-a-zomb" width="528" style="image-rendering: pixelated"></p>
 
 **Whack-a-zomb** – pixel art "whack-a-mole" igrica za telefon, u stilu sajta [HZS 2026](https://github.com/strahinjasokolovic1/hzs-2026).
 

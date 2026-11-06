@@ -2,6 +2,8 @@ import './style.css';
 import tileUrl from './assets/pozadina-sara.png';
 import graveUrl from './assets/spomenik.png';
 import playUrl from './assets/dugme-igraj.png';
+import titleUrl from './assets/naslov.png';
+import tvUrl from './assets/televizor.png';
 import { C } from './palette';
 import { ctx2d, type Sprite } from './pixel';
 import { drawText, textSprite, type TextStyle } from './font';
@@ -56,6 +58,59 @@ tileImg.onload = () => {
 const playImg = new Image();
 playImg.src = playUrl;
 
+// Veliki televizor na vrhu: na ekranu su poeni, rekord i sat (linija koja tece).
+// Slika je 70 x 61; da bi stao preko celog platna, razvlace se samo "prazni" stubovi i red
+// (stub 20 levo, stub 49 desno, red 38), pa ivice, antene i dugmici ostaju nerastegnuti.
+const tvImg = new Image();
+tvImg.src = tvUrl;
+tvImg.addEventListener('load', () => layout()); // raspored zavisi od visine televizora
+const TV_SRC = { w: 70, h: 61, colL: 20, colR: 49, row: 38 };
+const TV_HOLE_SRC = { x: 9, y: 23, w: 52, h: 27 }; // providan ekran u izvornoj slici
+const TV_EXTRA_H = 28; // za koliko je televizor viši od slike (veći ekran)
+const TV_TOP = 2;
+let tvSprite: Sprite | null = null;
+let tvX = 0;
+const tvHole = { x: 0, y: 0, w: 0, h: 0 }; // ekran u koordinatama platna
+let hudBottom = 0; // ispod televizora (odavde pocinje igralište)
+let hudRight = 0;
+
+function buildTv(): void {
+  if (!tvImg.complete || !tvImg.naturalWidth || !W) return;
+  const ex = Math.max(0, (Math.min(W - 44, 150) - TV_SRC.w) >> 1);
+  const tw = TV_SRC.w + ex * 2;
+  const th = TV_SRC.h + TV_EXTRA_H;
+  const { colL, colR, row } = TV_SRC;
+  // 1) vodoravno: levi deo + razvuceni stub + sredina + razvuceni stub + desni deo
+  const mid = document.createElement('canvas');
+  mid.width = tw;
+  mid.height = TV_SRC.h;
+  const m = ctx2d(mid);
+  m.imageSmoothingEnabled = false;
+  const midW = colR - (colL + 1);
+  m.drawImage(tvImg, 0, 0, colL + 1, TV_SRC.h, 0, 0, colL + 1, TV_SRC.h);
+  m.drawImage(tvImg, colL, 0, 1, TV_SRC.h, colL + 1, 0, ex, TV_SRC.h);
+  m.drawImage(tvImg, colL + 1, 0, midW, TV_SRC.h, colL + 1 + ex, 0, midW, TV_SRC.h);
+  m.drawImage(tvImg, colR, 0, 1, TV_SRC.h, colL + 1 + ex + midW, 0, ex, TV_SRC.h);
+  m.drawImage(tvImg, colR, 0, TV_SRC.w - colR, TV_SRC.h, colL + 1 + ex + midW + ex, 0, TV_SRC.w - colR, TV_SRC.h);
+  // 2) uspravno: gornji deo + razvuceni red + donji deo
+  const out = document.createElement('canvas');
+  out.width = tw;
+  out.height = th;
+  const o = ctx2d(out);
+  o.imageSmoothingEnabled = false;
+  o.drawImage(mid, 0, 0, tw, row + 1, 0, 0, tw, row + 1);
+  o.drawImage(mid, 0, row, tw, 1, 0, row + 1, tw, TV_EXTRA_H);
+  o.drawImage(mid, 0, row + 1, tw, TV_SRC.h - row - 1, 0, row + 1 + TV_EXTRA_H, tw, TV_SRC.h - row - 1);
+  tvSprite = out;
+  tvX = Math.round((W - tw) / 2);
+  tvHole.x = tvX + TV_HOLE_SRC.x;
+  tvHole.y = TV_TOP + TV_HOLE_SRC.y;
+  tvHole.w = TV_HOLE_SRC.w + ex * 2;
+  tvHole.h = TV_HOLE_SRC.h + TV_EXTRA_H;
+  hudBottom = TV_TOP + th;
+  hudRight = tvX + tw;
+}
+
 // Grob sa HZS sajta (pravilnik): na njemu se ispisu poeni kad istekne vreme.
 const graveImg = new Image();
 graveImg.src = graveUrl;
@@ -72,16 +127,53 @@ let platformFrames: Sprite[] = [];
 let platformX = 0;
 let platformY = 0;
 
+// Naslov WHACK-A-ZOMB je pravi <img> preko platna (crta se na ekranskoj, ne na logickoj rezoluciji),
+// pa moze da se skalira do ivica ekrana i ostane oštar: uvek ceo broj ekranskih piksela po "pikselu" loga.
+const TITLE_W = 88;
+const TITLE_H = 11;
+const titleEl = document.createElement('img');
+titleEl.src = titleUrl;
+titleEl.alt = 'Whack-a-zomb';
+titleEl.draggable = false;
+titleEl.id = 'title';
+titleEl.style.display = 'none';
+titleEl.addEventListener('load', () => placeTitle());
+document.body.appendChild(titleEl);
+
+// Zatamnjenje cele stranice (i van platna) kad se igra zavrsi; platno se samo zatamni iznutra.
+const dimEl = document.createElement('div');
+dimEl.id = 'dim';
+dimEl.style.display = 'none';
+document.body.insertBefore(dimEl, canvas);
+
+function placeTitle(): void {
+  const r = canvas.getBoundingClientRect();
+  if (!r.width) return;
+  const dpr = window.devicePixelRatio || 1;
+  const margin = Math.max(12, r.width * 0.06);
+  // na racunaru (siroko platno) naslov ne sme da naraste do zombija: visina najvise 28 logickih piksela
+  const maxW = wide ? 28 * (TITLE_W / TITLE_H) * scale : Infinity;
+  const mult = Math.max(1, Math.floor((Math.min(r.width - margin * 2, maxW) * dpr) / TITLE_W));
+  const w = (mult * TITLE_W) / dpr;
+  const h = (mult * TITLE_H) / dpr;
+  const cy = r.top + (wide ? 26 : menuCy() / 2 - 2) * scale;
+  titleEl.style.width = `${w}px`;
+  titleEl.style.height = `${h}px`;
+  titleEl.style.left = `${r.left + (r.width - w) / 2}px`;
+  titleEl.style.top = `${cy - h / 2}px`;
+}
+
+let overlaysFor: Screen | null = null;
+function syncOverlays(): void {
+  if (overlaysFor === screen) return;
+  overlaysFor = screen;
+  titleEl.style.display = screen === 'menu' ? 'block' : 'none';
+  dimEl.style.display = screen === 'over' ? 'block' : 'none';
+}
+
 // ---------------------------------------------------------------------------
-// Stil teksta (kao naslovi na HZS sajtu: zelena sluz sa kapljicama)
+// Stilovi teksta
 // ---------------------------------------------------------------------------
-const SLIME_TITLE: TextStyle = {
-  fill: C.green,
-  shine: C.lightGreen,
-  shade: C.darkGreen,
-  lowerShade: true,
-  drips: true,
-};
 const WHITE: TextStyle = { fill: C.white, shade: '#B9C0CC' };
 const GREEN: TextStyle = { fill: C.lightGreen, shade: C.green };
 const GRAY: TextStyle = { fill: C.gray };
@@ -116,6 +208,13 @@ interface Particle {
   spr: Sprite;
   life: number;
   landed: boolean;
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 interface Popup {
@@ -186,8 +285,6 @@ let overT = 0; // ms od kraja igre
 let clock = 0; // ukupno vreme (animacije menija, treptanje)
 let lastVibrate = -1000;
 
-// HUD: epruveta sa sluzi = sat
-const TUBE = { x: 6, y: 42, w: 92, h: 10 };
 
 // ---------------------------------------------------------------------------
 // Raspored: telefon 2 kolone x 3 reda, racunar 3 kolone x 2 reda
@@ -204,7 +301,6 @@ function layout(): void {
     W = 176;
     H = Math.round(Math.min(390, Math.max(310, W * (vh / vw))));
   }
-  TUBE.w = W - 36; // epruveta se rasteze sa platnom
   canvas.width = W;
   canvas.height = H;
   g.imageSmoothingEnabled = false;
@@ -214,9 +310,11 @@ function layout(): void {
   // pozadina oko platna: ista plocica, istog uvecanja
   document.body.style.backgroundSize = `${4 * scale}px ${8 * scale}px`;
   if (tileImg.complete) tile = g.createPattern(tileImg, 'repeat');
+  placeTitle();
+  buildTv();
 
   // 3 x 3 rupe
-  const top = TUBE.y + TUBE.h + 8 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
+  const top = hudBottom + 8 + ZOMBIE_BASE; // ispod HUD-a ima mesta za glavu zombija
   const bottom = H - 22 - PLATFORM_DRIP_MAX;
   const gap = Math.min(66, (bottom - top) / (ROWS - 1)); // niza platforma
   const mid = (top + bottom) / 2;
@@ -359,8 +457,8 @@ function whack(h: Hole, px: number, py: number): void {
   timeLeft = Math.min(MAX_TIME, timeLeft + bonus);
   timeBonusFlash = 250;
   popups.push({
-    x: TUBE.x + TUBE.w - 10,
-    y: TUBE.y + TUBE.h + 3,
+    x: hudRight - 14,
+    y: hudBottom + 3,
     t: 0,
     text: `+${bonus / 1000}`, // bez slova S: u pikselastom fontu "+0.1S" izgleda kao "+0.15"
     small: true,
@@ -401,10 +499,38 @@ function menuCy(): number {
 }
 
 /** Dugme IGRAJ na pocetnom ekranu (centar, ispod teksta). */
-function playButtonRect(): { x: number; y: number; w: number; h: number } {
+function playButtonRect(): Rect {
   const w = playImg.naturalWidth || 82;
   const h = playImg.naturalHeight || 27;
-  return { x: Math.round((W - w) / 2), y: menuCy() + 40, w, h };
+  return { x: Math.round((W - w) / 2), y: menuCy() + 24, w, h };
+}
+
+/** Grob na ekranu "kraj igre" (konacan polozaj, posle "izrastanja"). */
+function graveRect(): { gw: number; gh: number; gx: number; gy: number } {
+  const gw = (graveImg.naturalWidth || 56) * GRAVE_SCALE;
+  const gh = (graveImg.naturalHeight || 85) * GRAVE_SCALE;
+  return { gw, gh, gx: Math.round((W - gw) / 2), gy: Math.round((H - gh) / 2 - 6) };
+}
+
+/** Dugmad na ekranu "kraj igre": IGRAJ (nova igra) i MENI (pocetni ekran). */
+function overButtons(): { play: Rect; menu: Rect } {
+  const { gw, gh, gx, gy } = graveRect();
+  const bw = 50;
+  const bh = 15;
+  if (wide) {
+    // na racunaru nema mesta ispod groba: dugmad su jedno iznad drugog desno od njega
+    const x = gx + gw + 14;
+    const y = Math.round(gy + gh / 2 - bh - 3);
+    return { play: { x, y, w: bw, h: bh }, menu: { x, y: y + bh + 6, w: bw, h: bh } };
+  }
+  const gap = 4;
+  const x0 = Math.round((W - (bw * 2 + gap)) / 2);
+  const y = gy + gh + 18;
+  return { play: { x: x0, y, w: bw, h: bh }, menu: { x: x0 + bw + gap, y, w: bw, h: bh } };
+}
+
+function inRect(x: number, y: number, r: Rect, pad = 0): boolean {
+  return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
 }
 
 function inMuteButton(x: number, y: number): boolean {
@@ -435,7 +561,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (screen === 'over') {
     if (overT > 900) {
       sfx.click();
-      startGame();
+      if (inRect(x, y, overButtons().menu, 3)) screen = 'menu';
+      else startGame();
     }
     return;
   }
@@ -487,8 +614,8 @@ function updateHole(h: Hole, dt: number): void {
         if (screen === 'play') {
           timeLeft = Math.max(0, timeLeft - ESCAPE_PENALTY);
           popups.push({
-            x: TUBE.x + TUBE.w - 10,
-            y: TUBE.y + TUBE.h + 3,
+            x: hudRight - 14,
+            y: hudBottom + 3,
             t: 0,
             text: `-${ESCAPE_PENALTY / 1000}`,
             small: true,
@@ -663,60 +790,41 @@ function drawHole(i: number): void {
 }
 
 function drawHUD(): void {
-  // zvuk
-  drawSpeaker(5, 6);
-  // poeni (centar)
-  drawText(g, 'POENI', W / 2, 5, 1, GRAY, 'center');
-  drawText(g, String(score), W / 2, 15, 3, SLIME_TITLE, 'center');
-  // rekord (desno)
-  drawText(g, 'REKORD', W - 5, 6, 1, GRAY, 'right');
-  drawText(g, String(best), W - 5, 16, 1, GREEN, 'right');
-  drawTimer();
-}
+  drawSpeaker(5, 3);
+  if (!tvSprite) return;
+  const { x, y, w, h } = tvHole;
+  // ekran je providan u slici: iza njega tamna ljubicasta
+  g.fillStyle = C.darkPurple;
+  g.fillRect(x, y, w, h);
+  g.drawImage(tvSprite, tvX, TV_TOP);
+  const cx = x + Math.floor(w / 2);
 
-/** Sat: epruveta puna sluzi koja se prazni (kao epruvete na HZS prijavi). */
-function drawTimer(): void {
-  const { x, y, w, h } = TUBE;
-  const k = Math.max(0, Math.min(1, timeLeft / MAX_TIME));
-  const hurry = timeLeft <= 3_000;
-  const px = (dx: number, dy: number, ww: number, hh: number, c: string) => {
-    g.fillStyle = c;
-    g.fillRect(x + dx, y + dy, ww, hh);
-  };
-  // staklo: crna spoljna, bela ivica, tamna unutrasnjost
-  px(-1, -1, w + 2, h + 2, C.black);
-  px(0, 0, w, h, C.white);
-  px(1, 1, w - 2, h - 2, C.darkPurple);
-  // grlo epruvete levo (prsten)
-  px(-3, -3, 5, h + 6, C.black);
-  px(-2, -2, 3, h + 4, C.white);
-  px(-1, -1, 1, h + 2, C.gray);
-
-  // sluz
-  const inner = w - 4;
-  const fw = Math.round(inner * k);
-  if (fw > 0) {
-    const main = hurry && blink(400) ? C.lightPurple : timeBonusFlash > 0 ? C.lightGreen : C.green;
-    const dark = hurry && blink(400) ? C.purple : C.darkGreen;
-    px(2, 2, fw, h - 4, main);
-    px(2, h - 4, fw, 2, dark);
-    px(2, 2, fw, 1, C.lightGreen);
-    // mehurici u sluzi
-    for (let i = 0; i < 5; i++) {
-      const bx = 4 + ((i * 17 + Math.floor(clock / 90) * (i + 1)) % Math.max(1, fw - 4));
-      if (bx < fw) px(bx, 3 + (i % 3), 1, 1, C.lightGreen);
-    }
-    // talasic na vrhu sluzi
-    px(1 + fw, 3 + (Math.floor(clock / 150) % 2), 1, h - 6, main);
-  }
-  // odsjaj na staklu
-  px(3, 1, Math.max(0, w - 10), 1, C.white);
-
-  // brojka: sekunde
+  // poeni: veliki broj bez kapljica
+  drawText(g, String(score), cx, y + 7, 3, { fill: C.green, shine: C.lightGreen, outline: null }, 'center');
+  // rekord (sitniji, ispod) i preostalo vreme
+  drawText(g, `REKORD ${best}`, x + 9, y + h - 22, 1, { fill: C.lightGreen, outline: null }, 'left');
   const sec = Math.ceil(timeLeft / 1000);
   const label = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-  const style = hurry && blink(400) ? { fill: C.lightPurple, shade: C.purple } : WHITE;
-  drawText(g, label, W - 5, y + 1, 1, style, 'right');
+  const hurry = timeLeft <= 3_000;
+  const timeStyle: TextStyle = hurry && blink(400) ? { fill: C.lightPurple, outline: null } : { fill: C.white, outline: null };
+  drawText(g, label, x + w - 9, y + h - 22, 1, timeStyle, 'right');
+  drawTimer(x + 9, y + h - 9, w - 18, 4, hurry);
+}
+
+/** Sat: linija sluzi na dnu ekrana koja se prazni. */
+function drawTimer(x: number, y: number, w: number, h: number, hurry: boolean): void {
+  const k = Math.max(0, Math.min(1, timeLeft / MAX_TIME));
+  g.fillStyle = C.purple;
+  g.fillRect(x, y, w, h);
+  const fw = Math.round(w * k);
+  if (fw <= 0) return;
+  const flashing = hurry && blink(400);
+  g.fillStyle = flashing ? C.lightPurple : timeBonusFlash > 0 ? C.lightGreen : C.green;
+  g.fillRect(x, y, fw, h);
+  g.fillStyle = flashing ? C.purple : C.darkGreen;
+  g.fillRect(x, y + h - 1, fw, 1);
+  g.fillStyle = C.lightGreen;
+  g.fillRect(x, y, fw, 1);
 }
 
 function drawSpeaker(x: number, y: number): void {
@@ -765,13 +873,7 @@ function blink(period = 900): boolean {
 }
 
 function drawMenu(): void {
-  if (wide) {
-    drawText(g, 'WHACK-A-ZOMB', W / 2, 12, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
-  } else {
-    drawText(g, 'WHACK-', W / 2, 22, 3, { ...SLIME_TITLE, seed: 2 }, 'center');
-    drawText(g, 'A-ZOMB', W / 2, 22 + 7 * 3 + 9, 3, { ...SLIME_TITLE, seed: 5 }, 'center');
-  }
-
+  // naslov je <img> preko platna (placeTitle)
   // demo zombi u bari na sredini
   const cx = W / 2;
   const cy = menuCy();
@@ -786,14 +888,11 @@ function drawMenu(): void {
   if (up > 0) drawZombieInHole(fake, up, SPR.zombies[Math.floor(clock / 2400) % ZOMBIE_KINDS], Math.round(Math.sin(clock / 150)));
   g.drawImage(SPR.puddle.front, px, cy - PUDDLE_SURFACE);
 
-  drawText(g, 'IMAŠ 30 SEKUNDI.', W / 2, cy + 18, 1, GRAY, 'center');
-  drawText(g, 'POGODAK DAJE VREME!', W / 2, cy + 29, 1, GRAY, 'center');
   if (playImg.complete && playImg.naturalWidth) {
     const b = playButtonRect();
-    // dugme lagano "diše": pomera se za piksel gore-dole
-    g.drawImage(playImg, b.x, b.y + (Math.floor(clock / 450) % 2));
+    g.drawImage(playImg, b.x, b.y);
   }
-  drawText(g, `REKORD: ${best}`, W / 2, cy + 76, 1, GREEN, 'center');
+  drawText(g, `REKORD: ${best}`, W / 2, cy + 60, 1, GREEN, 'center');
   drawText(g, 'HZS 2026', W / 2, H - 12, 1, GRAY, 'center');
   drawSpeaker(5, 6);
 }
@@ -880,12 +979,10 @@ function drawGameOver(): void {
   g.fillRect(0, 0, W, H);
   if (overT < 350) return;
 
-  const gw = (graveImg.naturalWidth || 56) * GRAVE_SCALE;
-  const gh = (graveImg.naturalHeight || 85) * GRAVE_SCALE;
-  const gx = Math.round((W - gw) / 2);
+  const { gw, gh, gx, gy: gy0 } = graveRect();
   // grob "izraste" iz zemlje za 300 ms
   const rise = Math.min(1, (overT - 350) / 300);
-  const gy = Math.round((H - gh) / 2 - 6 + (1 - rise) * 30);
+  const gy = Math.round(gy0 + (1 - rise) * 30);
 
   if (graveImg.complete && graveImg.naturalWidth) g.drawImage(graveImg, gx, gy, gw, gh);
   if (rise < 1) return;
@@ -912,10 +1009,26 @@ function drawGameOver(): void {
   carve('HZS 2026', cx, gy + 127);
 
   drawText(g, 'VREME JE ISTEKLO!', W / 2, gy + gh + 6, 1, GREEN, 'center');
-  if (overT > 900 && blink()) drawText(g, 'TAPNI ZA NOVU IGRU', W / 2, gy + gh + 18, 1, WHITE, 'center');
+  if (overT > 900) {
+    const b = overButtons();
+    drawOverButton(b.play, 'IGRAJ');
+    drawOverButton(b.menu, 'MENI');
+  }
+}
+
+function drawOverButton(r: Rect, label: string): void {
+  // kao dugme IGRAJ na meniju: zelena sluz, svetla ivica gore, tamnija dole, ljubicast tekst
+  g.fillStyle = C.lightGreen;
+  g.fillRect(r.x, r.y, r.w, r.h);
+  g.fillStyle = C.green;
+  g.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+  g.fillStyle = C.darkGreen;
+  g.fillRect(r.x + 1, r.y + r.h - 4, r.w - 2, 3);
+  drawText(g, label, r.x + r.w / 2, r.y + 3, 1, { fill: C.purple, outline: null }, 'center');
 }
 
 function render(): void {
+  syncOverlays();
   g.save();
   if (shake > 0) {
     const s = shake > 200 ? 2 : 1;

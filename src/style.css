@@ -25,4 +25,22 @@ body {
   image-rendering: crisp-edges;
   touch-action: none;
   cursor: pointer;
+  position: relative;
+  z-index: 1;
+}
+
+/* Naslov preko platna; ne hvata dodire */
+#title {
+  position: fixed;
+  z-index: 2;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* Zatamnjenje pozadine van platna kad se igra zavrsi (ista boja kao na platnu) */
+#dim {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 22, 13, 0.65);
+  pointer-events: none;
 }

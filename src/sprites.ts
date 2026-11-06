@@ -234,8 +234,8 @@ function hexRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** Ploca w x h (bez kapljica); kapljice vise jos do DRIP_MAX piksela ispod. */
-export const PLATFORM_DRIP_MAX = 12;
+/** Ploca w x h; kapljice ispod su iskljucene (DRIP_MAX = 0). */
+export const PLATFORM_DRIP_MAX = 0;
 
 /** Broj kadrova animacije platforme (tecnost koja se lagano preliva, u petlji). */
 export const PLATFORM_FRAMES = 8;
@@ -254,7 +254,7 @@ export function makePlatform(w: number, h: number, frame = 0): Sprite {
   const drip = (x: number) => {
     const col = Math.floor(x / 3);
     const r = hash(col, 7, 31);
-    if (r < 0.55) return 0;
+    if (PLATFORM_DRIP_MAX === 0 || r < 0.55) return 0;
     const len = Math.round(2 + (r - 0.55) / 0.45 * (PLATFORM_DRIP_MAX - 2));
     // zaobljen vrh kapljice: ivice kolone su krace
     return x % 3 === 1 ? len : Math.max(0, len - 2);
